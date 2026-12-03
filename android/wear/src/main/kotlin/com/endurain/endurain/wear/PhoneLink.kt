@@ -17,19 +17,14 @@ import java.io.IOException
 import java.util.concurrent.TimeUnit
 
 /**
- * Watch end of the link to the Endurain phone app.
+ * Watch end of the link to the Endurain phone app and optional direct Wi-Fi
+ * Endurain server upload.
  *
- * Every finished workout is kept in a durable outbox and published as a
- * Wearable Data Layer item ([PhoneDataLayer]). Google Play Services stores
- * the item and syncs it whenever the phone connects, so a workout finished
- * out of range still arrives. The outbox copy and the item stay until the
- * phone confirms that Endurain stored the workout, so a session the phone
- * cannot store yet (for example one without a GPS route) is never lost on
- * the watch. Workouts the phone never confirms are dropped after
- * [RETENTION_MILLIS]; by then the phone has long had its own copy.
- *
- * It also keeps the [WatchSettingsStore] in step with the settings item the
- * phone publishes (the listener service handles changes while it runs).
+ * Finished `.fit` workouts are stored durably in [historyStore]. When direct
+ * Wi-Fi upload is configured and a network is active, the watch uploads
+ * directly to Endurain (`UPLOADED_WIFI`) and skips Bluetooth handoff to
+ * prevent duplicates. Otherwise it publishes the binary `.fit` Asset to
+ * `/endurain/fit_handoff/<hex>` and marks `SYNCED_PHONE` on `/endurain/fit_ack/<hex>`.
  */
 class PhoneLink(
     val outbox: HandoffFileStore,
@@ -38,8 +33,17 @@ class PhoneLink(
     private val scope: CoroutineScope,
     private val nowMillis: () -> Long,
     private val onWaitingCountChanged: () -> Unit,
-) : HandoffSink {
-    constructor(context: Context, settingsStore: WatchSettingsStore) : this(
+    val historyStore: WorkoutHistoryStore? = null,
+    private val directUploader: DirectWifiUploader? = null,
+    private val routeStore: WatchRouteStore? = null,
+) : HandoffSink, FitHandoffSink {
+    constructor(
+        context: Context,
+        settingsStore: WatchSettingsStore,
+        historyStore: WorkoutHistoryStore,
+        directUploader: DirectWifiUploader,
+        routeStore: WatchRouteStore,
+    ) : this(
         // noBackupFilesDir keeps workout routes out of device backups.
         outbox = HandoffFileStore(File(context.applicationContext.noBackupFilesDir, "watch_outbox")),
         dataLayer = WearablePhoneDataLayer(context),
@@ -47,11 +51,14 @@ class PhoneLink(
         scope = CoroutineScope(SupervisorJob() + Dispatchers.IO),
         nowMillis = System::currentTimeMillis,
         onWaitingCountChanged = { WorkoutGlance.requestUpdate(context.applicationContext) },
+        historyStore = historyStore,
+        directUploader = directUploader,
+        routeStore = routeStore,
     )
 
     private val waiting = MutableStateFlow(0)
 
-    /** Workouts not yet confirmed by the phone. */
+    /** Workouts not yet confirmed by the phone or uploaded over Wi-Fi. */
     val waitingCount: StateFlow<Int> = waiting.asStateFlow()
 
     @Throws(IOException::class)
@@ -61,20 +68,44 @@ class PhoneLink(
         scope.launch { publish(sessionId, data) }
     }
 
+    @Throws(IOException::class)
+    override fun enqueueFit(entry: WorkoutHistoryEntry, fitBytes: ByteArray) {
+        historyStore?.save(entry, fitBytes)
+        refreshWaitingCount()
+        scope.launch { deliverFit(entry, fitBytes) }
+    }
+
+    /** Retries delivery of a pending or failed workout from [historyStore]. */
+    fun retryHistoryEntry(sessionId: String) {
+        scope.launch {
+            val store = historyStore ?: return@launch
+            val entry = store.get(sessionId) ?: return@launch
+            val bytes = store.readFitBytes(sessionId)
+            if (bytes == null) {
+                store.updateStatus(sessionId, WorkoutSyncStatus.FAILED, "Missing FIT file")
+                refreshWaitingCount()
+                return@launch
+            }
+            val pending = store.updateStatus(sessionId, WorkoutSyncStatus.PENDING, null) ?: entry
+            refreshWaitingCount()
+            deliverFit(pending, bytes)
+        }
+    }
+
     /**
-     * Reconciles with the phone at launch: drops what the phone already
-     * acknowledged (an ack event missed while the app was not running would
-     * otherwise keep the workout in the outbox for [RETENTION_MILLIS]), then
-     * publishes every remaining outbox entry again. Publishing an unchanged
-     * item is a no-op for the Data Layer, so that only matters for an item
-     * that was lost (for example after Play Services data was cleared).
+     * Reconciles with the phone at launch: syncs settings and routes, drops
+     * acknowledged legacy and FIT workouts, prunes expired items, and retries
+     * pending uploads.
      */
     fun republishPending() {
         scope.launch {
-            readAutoPauseEnabled()?.let(settingsStore::saveAutoPauseEnabled)
+            readWatchSettings()?.let(settingsStore::saveSyncedSettings)
+            pullSyncedRoutes()
             readAcknowledgedSessions().forEach { acknowledged(it) }
+            readAcknowledgedFitSessions().forEach { fitAcknowledged(it) }
             val cutoff = nowMillis() - RETENTION_MILLIS
             outbox.pruneSavedBefore(cutoff).forEach { deleteHandoffItem(it) }
+            historyStore?.pruneOlderThan(cutoff)?.forEach { deleteFitHandoffItem(it) }
             for (entry in outbox.entries()) {
                 val data =
                     try {
@@ -84,15 +115,57 @@ class PhoneLink(
                     }
                 publish(entry.sessionId, data)
             }
+            for (entry in historyStore?.pendingEntries().orEmpty()) {
+                val bytes = historyStore?.readFitBytes(entry.sessionId) ?: continue
+                deliverFit(entry, bytes)
+            }
             refreshWaitingCount()
         }
     }
 
-    /** The phone stored [sessionId]: drop the watch's copy. */
+    /** The phone stored legacy [sessionId]: drop the watch's copy. */
     fun acknowledged(sessionId: String) {
         outbox.remove(sessionId)
         refreshWaitingCount()
         scope.launch { deleteHandoffItem(sessionId) }
+    }
+
+    /** The phone stored FIT [sessionId]: mark SYNCED_PHONE and clean up the Data Layer item. */
+    fun fitAcknowledged(sessionId: String) {
+        historyStore?.updateStatus(sessionId, WorkoutSyncStatus.SYNCED_PHONE, lastError = null)
+        refreshWaitingCount()
+        scope.launch { deleteFitHandoffItem(sessionId) }
+    }
+
+    private suspend fun deliverFit(
+        entry: WorkoutHistoryEntry,
+        fitBytes: ByteArray,
+    ) {
+        var wifiFailure: String? = null
+        if (directUploader != null && directUploader.isConfigured()) {
+            when (val result = directUploader.upload(entry.sessionId, fitBytes)) {
+                DirectUploadResult.Uploaded -> {
+                    historyStore?.updateStatus(entry.sessionId, WorkoutSyncStatus.UPLOADED_WIFI, lastError = null)
+                    refreshWaitingCount()
+                    return
+                }
+                DirectUploadResult.Skipped -> Unit
+                is DirectUploadResult.Failed -> {
+                    wifiFailure = result.reason
+                    Log.w(TAG, "Direct Wi-Fi upload failed (${result.reason}); falling back to phone handoff")
+                }
+            }
+        }
+        try {
+            dataLayer.publishFitHandoff(entry, fitBytes)
+        } catch (error: CancellationException) {
+            throw error
+        } catch (error: Exception) {
+            Log.w(TAG, "Could not publish FIT workout to the phone", error)
+            val reason = wifiFailure ?: error.message ?: "Phone sync unavailable"
+            historyStore?.updateStatus(entry.sessionId, WorkoutSyncStatus.FAILED, lastError = reason)
+            refreshWaitingCount()
+        }
     }
 
     private suspend fun publish(sessionId: String, data: ByteArray) {
@@ -101,21 +174,35 @@ class PhoneLink(
         } catch (error: CancellationException) {
             throw error
         } catch (error: Exception) {
-            // Retried by republishPending() at the next launch.
             Log.w(TAG, "Could not publish a workout to the phone", error)
         }
     }
 
-    /** Settings changed while the app was not running reach no listener, so they are read at launch. */
-    private suspend fun readAutoPauseEnabled(): Boolean? =
+    private suspend fun readWatchSettings(): SyncedWatchSettings? =
         try {
-            dataLayer.autoPauseEnabled()
+            dataLayer.watchSettings()
         } catch (error: CancellationException) {
             throw error
         } catch (error: Exception) {
             Log.w(TAG, "Could not read the phone's settings", error)
             null
         }
+
+    private suspend fun pullSyncedRoutes() {
+        val store = routeStore ?: return
+        val pulled =
+            try {
+                dataLayer.pullRoutes()
+            } catch (error: CancellationException) {
+                throw error
+            } catch (error: Exception) {
+                Log.w(TAG, "Could not pull synced routes", error)
+                return
+            }
+        for ((routeId, bytes) in pulled) {
+            store.save(routeId, bytes)
+        }
+    }
 
     private suspend fun readAcknowledgedSessions(): List<String> =
         try {
@@ -124,6 +211,16 @@ class PhoneLink(
             throw error
         } catch (error: Exception) {
             Log.w(TAG, "Could not read the phone's acknowledgements", error)
+            emptyList()
+        }
+
+    private suspend fun readAcknowledgedFitSessions(): List<String> =
+        try {
+            dataLayer.acknowledgedFitSessionIds()
+        } catch (error: CancellationException) {
+            throw error
+        } catch (error: Exception) {
+            Log.w(TAG, "Could not read FIT acknowledgements", error)
             emptyList()
         }
 
@@ -137,9 +234,19 @@ class PhoneLink(
         }
     }
 
-    /** Recounts the outbox, and reports a changed count (the tile and complication show it). */
+    private suspend fun deleteFitHandoffItem(sessionId: String) {
+        try {
+            dataLayer.deleteFitHandoff(sessionId)
+        } catch (error: CancellationException) {
+            throw error
+        } catch (error: Exception) {
+            Log.w(TAG, "Could not delete a delivered FIT workout item", error)
+        }
+    }
+
+    /** Recounts pending workouts, and reports a changed count (the tile and complication show it). */
     private fun refreshWaitingCount() {
-        val count = outbox.entries().size
+        val count = outbox.entries().size + (historyStore?.pendingCount() ?: 0)
         if (waiting.getAndUpdate { count } != count) onWaitingCountChanged()
     }
 

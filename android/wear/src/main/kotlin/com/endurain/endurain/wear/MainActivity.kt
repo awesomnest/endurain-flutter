@@ -8,11 +8,15 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.res.stringResource
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.wear.ambient.AmbientLifecycleObserver
 import androidx.wear.compose.material3.AppScaffold
 import androidx.wear.compose.material3.MaterialTheme
+import com.endurain.endurain.watchlink.WatchSport
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.update
@@ -27,8 +31,11 @@ data class AmbientState(
     val updateCount: Int = 0,
 )
 
+private enum class IdleDestination { START, HISTORY, SENSORS }
+
 class MainActivity : ComponentActivity() {
     private val ambient = MutableStateFlow(AmbientState())
+    private val quickLaunchSport = MutableStateFlow<WatchSport?>(null)
 
     private val ambientObserver =
         AmbientLifecycleObserver(
@@ -51,17 +58,39 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         lifecycle.addObserver(ambientObserver)
+        handleQuickLaunchIntent(intent)
         val app = application as EndurainWearApplication
         setContent {
             MaterialTheme {
                 AppScaffold {
-                    EndurainWearScreen(app.recorder, app.phoneLink, ambient)
+                    EndurainWearScreen(
+                        app = app,
+                        ambientState = ambient,
+                        quickLaunchState = quickLaunchSport,
+                        onQuickLaunchConsumed = { quickLaunchSport.value = null },
+                    )
                 }
             }
         }
     }
 
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        handleQuickLaunchIntent(intent)
+    }
+
+    private fun handleQuickLaunchIntent(intent: Intent?) {
+        val sportApi = intent?.getStringExtra(EXTRA_QUICK_SPORT) ?: return
+        val sport = WatchSport.fromApiValue(sportApi) ?: return
+        quickLaunchSport.value = sport
+        intent.removeExtra(EXTRA_QUICK_SPORT)
+    }
+
     companion object {
+        /** Tile / shortcut intent extra holding a [WatchSport.apiValue] to launch immediately. */
+        const val EXTRA_QUICK_SPORT = "com.endurain.endurain.wear.EXTRA_QUICK_SPORT"
+
         /** Opens the app, or brings it to the front, from a notification or complication. */
         fun openAppIntent(context: Context): PendingIntent =
             PendingIntent.getActivity(
@@ -75,27 +104,62 @@ class MainActivity : ComponentActivity() {
 
 @Composable
 private fun EndurainWearScreen(
-    recorder: WorkoutRecorder,
-    phoneLink: PhoneLink,
+    app: EndurainWearApplication,
     ambientState: StateFlow<AmbientState>,
+    quickLaunchState: StateFlow<WatchSport?>,
+    onQuickLaunchConsumed: () -> Unit,
 ) {
+    val recorder = app.recorder
+    val phoneLink = app.phoneLink
     val state by recorder.state.collectAsStateWithLifecycle()
     val ambient by ambientState.collectAsStateWithLifecycle()
     val waiting by phoneLink.waitingCount.collectAsStateWithLifecycle()
     val countdownSeconds by recorder.countdownSeconds.collectAsStateWithLifecycle()
+    val historyEntries by app.historyStore.entries.collectAsStateWithLifecycle()
+    val bleState by app.bleSensors.state.collectAsStateWithLifecycle()
+    val routes by app.routeStore.routes.collectAsStateWithLifecycle()
+    val selectedRouteId by app.selectedRouteId.collectAsStateWithLifecycle()
+    val quickLaunch by quickLaunchState.collectAsStateWithLifecycle()
+    var destination by remember { mutableStateOf(IdleDestination.START) }
+
     val error = state.errorMessage
     when {
         error != null -> MessageScreen(stringResource(error)) { recorder.dismissError() }
         else ->
             when (val phase = state.phase) {
                 WorkoutPhase.Idle, WorkoutPhase.Starting ->
-                    StartScreen(
-                        enabled = phase == WorkoutPhase.Idle,
-                        waitingCount = waiting,
-                        countdownSeconds = countdownSeconds,
-                        onStart = recorder::start,
-                        onCycleCountdown = recorder::cycleCountdown,
-                    )
+                    when (destination) {
+                        IdleDestination.HISTORY ->
+                            HistoryScreen(
+                                entries = historyEntries,
+                                onRetry = phoneLink::retryHistoryEntry,
+                                onBack = { destination = IdleDestination.START },
+                            )
+                        IdleDestination.SENSORS ->
+                            SensorsScreen(
+                                bleState = bleState,
+                                onStartScan = app.bleSensors::startScan,
+                                onStopScan = app.bleSensors::stopScan,
+                                onSaveSensor = app.bleSensors::saveSensor,
+                                onRemoveSensor = app.bleSensors::removeSensor,
+                                onBack = { destination = IdleDestination.START },
+                            )
+                        IdleDestination.START ->
+                            StartScreen(
+                                enabled = phase == WorkoutPhase.Idle,
+                                waitingCount = waiting,
+                                countdownSeconds = countdownSeconds,
+                                onStartSport = recorder::start,
+                                onCycleCountdown = recorder::cycleCountdown,
+                                onOpenHistory = { destination = IdleDestination.HISTORY },
+                                onOpenSensors = { destination = IdleDestination.SENSORS },
+                                routes = routes,
+                                selectedRouteId = selectedRouteId,
+                                onSelectRoute = { app.selectedRouteId.value = it },
+                                quickLaunchSport = quickLaunch,
+                                onQuickLaunchConsumed = onQuickLaunchConsumed,
+                            )
+                    }
                 WorkoutPhase.ConfirmingTakeover ->
                     ConfirmScreen(
                         message = stringResource(R.string.takeover_confirm),
@@ -111,14 +175,18 @@ private fun EndurainWearScreen(
                         onCancel = recorder::cancelCountdown,
                         onStartNow = recorder::skipCountdown,
                     )
-                is WorkoutPhase.Active, WorkoutPhase.Ending ->
+                is WorkoutPhase.Active, WorkoutPhase.Ending -> {
+                    val activeRoute = selectedRouteId?.let { id -> routes.firstOrNull { it.id == id } }
                     ActiveScreen(
                         state = state,
                         ambient = ambient,
                         onPause = recorder::pause,
                         onResume = recorder::resume,
                         onEnd = recorder::end,
+                        onLap = recorder::markLap,
+                        activeRoute = activeRoute,
                     )
+                }
                 is WorkoutPhase.Finished -> SummaryScreen(phase.summary, recorder::dismissSummary)
             }
     }

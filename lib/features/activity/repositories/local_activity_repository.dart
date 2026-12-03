@@ -31,6 +31,14 @@ class LocalActivityRepository {
   Future<String> writeGpx({required String id, required String gpx}) =>
       _gpxStorage.write(id: id, gpx: gpx);
 
+  /// Writes binary activity bytes (e.g. a `.fit` file); see
+  /// [LocalActivityGpxStorage.writeBytes].
+  Future<String> writeActivityFileBytes({
+    required String id,
+    required Uint8List bytes,
+    String extension = '.fit',
+  }) => _gpxStorage.writeBytes(id: id, bytes: bytes, extension: extension);
+
   /// Writes the GPX document [chunks] yields; see
   /// [LocalActivityGpxStorage.writeChunks].
   Future<String> writeGpxChunks({

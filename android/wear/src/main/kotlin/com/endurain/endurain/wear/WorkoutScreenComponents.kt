@@ -21,6 +21,7 @@ import androidx.wear.compose.material3.MaterialTheme
 import androidx.wear.compose.material3.ScreenScaffold
 import androidx.wear.compose.material3.Text
 import com.endurain.endurain.watchlink.WatchActivityType
+import com.endurain.endurain.watchlink.WatchSport
 
 // Pieces shared by the workout screens.
 
@@ -110,4 +111,16 @@ internal val WatchActivityType.label: Int
             WatchActivityType.RIDE -> R.string.activity_ride
             WatchActivityType.WALK -> R.string.activity_walk
             WatchActivityType.HIKE -> R.string.activity_hike
+        }
+
+internal val WatchSport.label: Int
+    get() =
+        when (this) {
+            WatchSport.RUN -> R.string.activity_run
+            WatchSport.RIDE -> R.string.activity_ride
+            WatchSport.WALK -> R.string.activity_walk
+            WatchSport.HIKE -> R.string.activity_hike
+            WatchSport.TREADMILL -> R.string.activity_treadmill
+            WatchSport.INDOOR_RIDE -> R.string.activity_indoor_ride
+            WatchSport.STRENGTH -> R.string.activity_strength
         }

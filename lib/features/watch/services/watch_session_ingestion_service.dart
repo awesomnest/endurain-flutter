@@ -1,17 +1,21 @@
 import 'package:endurain/core/diagnostics/diagnostics_service.dart';
 import 'package:endurain/features/activity/models/activity_recording_state.dart';
+import 'package:endurain/features/activity/models/activity_type.dart';
+import 'package:endurain/features/activity/models/local_activity_record.dart';
 import 'package:endurain/features/activity/models/recorded_activity_point.dart';
 import 'package:endurain/features/activity/models/recorded_track.dart';
 import 'package:endurain/features/activity/repositories/local_activity_repository.dart';
 import 'package:endurain/features/activity/services/activity_finalizer.dart';
 import 'package:endurain/features/activity/services/recorded_track_reader.dart';
+import 'package:endurain/features/watch/models/watch_fit_handoff.dart';
 import 'package:endurain/features/watch/models/watch_session_handoff.dart';
 import 'package:endurain/features/watch/repositories/watch_ingestion_ledger.dart';
 import 'package:flutter/foundation.dart';
 
-/// Outcome of ingesting a single [WatchSessionHandoff].
+/// Outcome of ingesting a single [WatchSessionHandoff] or [WatchFitHandoff].
 enum WatchIngestionOutcome {
-  /// The session was converted to GPX and persisted as a local activity.
+  /// The session was stored (as GPX or binary `.fit`) and persisted as a local
+  /// activity.
   ingested,
 
   /// A local activity for this watch session already exists. The handoff is
@@ -22,8 +26,9 @@ enum WatchIngestionOutcome {
   incomplete,
 
   /// The session carried nothing at all: no points and no recorded duration
-  /// (for example a workout started and immediately discarded). Nothing is
-  /// lost by dropping it, so the handoff is acknowledged.
+  /// (for example a workout started and immediately discarded), or an empty
+  /// `.fit` payload. Nothing is lost by dropping it, so the handoff is
+  /// acknowledged.
   empty,
 
   /// The session carried points, but none this app version can read (a newer
@@ -32,9 +37,8 @@ enum WatchIngestionOutcome {
   unreadable,
 
   /// The session has a recorded duration but no GPS track (an indoor or
-  /// treadmill workout). The upload pipeline is GPX-only, so it cannot be
-  /// stored yet; it is left queued, NOT acknowledged, so it survives until
-  /// route-less sessions are supported instead of being silently dropped.
+  /// treadmill workout). Legacy GPX-only handoffs cannot store it yet; binary
+  /// `.fit` handoffs ingest it directly.
   noRoute,
 
   /// Persisting failed. The handoff must NOT be acknowledged so the watch
@@ -59,8 +63,8 @@ class WatchIngestionResult {
 }
 
 /// Converts a watch-recorded session into the phone's existing activity
-/// representation: a GPX file plus a `LocalActivityRecord` with a `pending`
-/// upload status, which the durable upload queue then drains.
+/// representation: a GPX or `.fit` file plus a `LocalActivityRecord` with a
+/// `pending` upload status, which the durable upload queue then drains.
 ///
 /// Ingestion is **idempotent**: the local activity id is derived
 /// deterministically from the watch source and session id, and every ingested
@@ -73,27 +77,37 @@ class WatchSessionIngestionService {
     required WatchIngestionLedger ledger,
     required ActivityFinalizer finalizer,
     DiagnosticsRecorder? diagnostics,
+    DateTime Function()? now,
   }) : _repository = repository,
        _ledger = ledger,
        _finalizer = finalizer,
-       _diagnostics = diagnostics ?? const NoopDiagnosticsRecorder();
+       _diagnostics = diagnostics ?? const NoopDiagnosticsRecorder(),
+       _now = now ?? DateTime.now;
 
   final LocalActivityRepository _repository;
   final WatchIngestionLedger _ledger;
   final ActivityFinalizer _finalizer;
   final DiagnosticsRecorder _diagnostics;
+  final DateTime Function() _now;
 
   /// Deterministic local activity id for a watch session.
   ///
-  /// Restricted to the character set the GPX storage accepts so the record id
-  /// and its file name stay in a one-to-one relationship. The encoding is
-  /// injective: letters, digits, and `-` pass through, and every other UTF-16
-  /// code unit (including `_` itself) becomes `_` plus four hex digits. Two
-  /// distinct session ids therefore never share a local id, so one session
-  /// can never be mistaken for a duplicate of another and dropped.
-  static String localActivityIdFor(WatchSessionHandoff handoff) {
+  /// Restricted to the character set the activity file storage accepts so the
+  /// record id and its file name stay in a one-to-one relationship. The
+  /// encoding is injective: letters, digits, and `-` pass through, and every
+  /// other UTF-16 code unit (including `_` itself) becomes `_` plus four hex
+  /// digits. Two distinct session ids therefore never share a local id, so one
+  /// session can never be mistaken for a duplicate of another and dropped.
+  static String localActivityIdFor(WatchSessionHandoff handoff) =>
+      _localActivityIdFor(handoff.source, handoff.sessionId);
+
+  /// Deterministic local activity id for a binary `.fit` watch handoff.
+  static String localActivityIdForFit(WatchFitHandoff handoff) =>
+      _localActivityIdFor(WatchSource.wearOs, handoff.sessionId);
+
+  static String _localActivityIdFor(WatchSource source, String sessionId) {
     final encoded = StringBuffer();
-    for (final unit in handoff.sessionId.codeUnits) {
+    for (final unit in sessionId.codeUnits) {
       if (_isPassthrough(unit)) {
         encoded.writeCharCode(unit);
       } else {
@@ -102,7 +116,7 @@ class WatchSessionIngestionService {
           ..write(unit.toRadixString(16).padLeft(4, '0'));
       }
     }
-    return 'watch_${handoff.source.name}_$encoded';
+    return 'watch_${source.name}_$encoded';
   }
 
   static bool _isPassthrough(int unit) =>
@@ -184,6 +198,86 @@ class WatchSessionIngestionService {
         DiagnosticsEvents.watchSessionIngestFailed,
         details: {
           'source': handoff.source.name,
+          'type': error.runtimeType.toString(),
+        },
+      );
+      return WatchIngestionResult(
+        WatchIngestionOutcome.failed,
+        localActivityId: localActivityId,
+      );
+    }
+  }
+
+  /// Stores a raw binary `.fit` handoff directly into [LocalActivityRepository]
+  /// and queues it as `pending` for upload — including indoor workouts where
+  /// `pointCount == 0`.
+  Future<WatchIngestionResult> ingestFit(WatchFitHandoff handoff) async {
+    final localActivityId = localActivityIdForFit(handoff);
+    try {
+      if (await _ledger.contains(localActivityId)) {
+        return WatchIngestionResult(
+          WatchIngestionOutcome.duplicate,
+          localActivityId: localActivityId,
+        );
+      }
+      final existing = await _repository.get(localActivityId);
+      if (existing != null) {
+        await _ledger.record(localActivityId);
+        return WatchIngestionResult(
+          WatchIngestionOutcome.duplicate,
+          localActivityId: localActivityId,
+        );
+      }
+      if (handoff.fitBytes.isEmpty) {
+        return const WatchIngestionResult(WatchIngestionOutcome.empty);
+      }
+
+      final fileName = await _repository.writeActivityFileBytes(
+        id: localActivityId,
+        bytes: handoff.fitBytes,
+        extension: '.fit',
+      );
+      final now = _now().toUtc();
+      final averageSpeed =
+          handoff.elapsedSeconds > 0 && handoff.distanceMeters > 0
+          ? handoff.distanceMeters / handoff.elapsedSeconds
+          : null;
+      final record = LocalActivityRecord(
+        id: localActivityId,
+        activityType: ActivityType.fromApiValue(handoff.activityType),
+        startedAt: handoff.startedAt.toUtc(),
+        endedAt: handoff.endedAt.toUtc(),
+        elapsedDurationSeconds: handoff.elapsedSeconds,
+        distanceMeters: handoff.distanceMeters,
+        averageSpeedMetersPerSecond: averageSpeed,
+        pointCount: handoff.pointCount,
+        gpxFileName: fileName,
+        uploadStatus: LocalActivityUploadStatus.pending,
+        createdAt: now,
+        updatedAt: now,
+      );
+      await _repository.upsert(record);
+      await _ledger.record(localActivityId);
+
+      _diagnostics.recordBreadcrumbSync(
+        DiagnosticsEvents.watchSessionIngested,
+        details: {
+          'source': WatchSource.wearOs.name,
+          'format': 'fit',
+          'points': handoff.pointCount,
+          'bytes': handoff.fitBytes.length,
+        },
+      );
+      return WatchIngestionResult(
+        WatchIngestionOutcome.ingested,
+        localActivityId: localActivityId,
+      );
+    } catch (error) {
+      _diagnostics.recordBreadcrumbSync(
+        DiagnosticsEvents.watchSessionIngestFailed,
+        details: {
+          'source': WatchSource.wearOs.name,
+          'format': 'fit',
           'type': error.runtimeType.toString(),
         },
       );

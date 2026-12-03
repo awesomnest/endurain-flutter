@@ -3,6 +3,7 @@
 // ignore_for_file: avoid_slow_async_io
 
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:endurain/core/models/app_exception.dart';
 import 'package:endurain/features/activity/services/activity_storage_paths.dart';
@@ -18,6 +19,9 @@ class LocalActivityGpxStorage {
   static const String fileExtension = '.gpx';
 
   static const String _stagingExtension = '.tmp';
+  static final RegExp _allowedFileNamePattern = RegExp(
+    r'^[A-Za-z0-9_-]+\.(gpx|fit)$',
+  );
 
   final Future<Directory> Function() _supportDirectoryProvider;
 
@@ -31,6 +35,36 @@ class LocalActivityGpxStorage {
   /// so a crash mid-write never leaves a truncated GPX under the real name.
   Future<String> write({required String id, required String gpx}) =>
       writeChunks(id: id, chunks: Stream.value(gpx));
+
+  /// Writes binary activity [bytes] (such as a `.fit` file) for [id] atomically
+  /// via `<name>.tmp` + rename and returns the stored file name.
+  Future<String> writeBytes({
+    required String id,
+    required Uint8List bytes,
+    String extension = '.fit',
+  }) async {
+    final fileName = _fileNameForId(id, extension: extension);
+    final path = await _storageCall(() async {
+      final directory = await _gpxDirectory(create: true);
+      await (_staleSweep ??= _deleteStaleStagingFiles(directory));
+      return '${directory.path}${Platform.pathSeparator}$fileName';
+    });
+    final staging = File('$path$_stagingExtension');
+    final file = await _storageCall(() => staging.open(mode: FileMode.write));
+    var written = false;
+    try {
+      await _storageCall(() => file.writeFrom(bytes));
+      await _storageCall(file.flush);
+      written = true;
+    } finally {
+      await _storageCall(file.close);
+      if (!written) {
+        await _deleteQuietly(staging);
+      }
+    }
+    await _storageCall(() => staging.rename(path));
+    return fileName;
+  }
 
   /// Writes the document [chunks] yields for [id], one chunk at a time, and
   /// returns the stored file name. Written atomically like [write].
@@ -178,16 +212,17 @@ class LocalActivityGpxStorage {
     }
   }
 
-  String _fileNameForId(String id) {
+  String _fileNameForId(String id, {String extension = fileExtension}) {
     final safeId = id.replaceAll(RegExp(r'[^A-Za-z0-9_-]'), '_');
-    if (safeId.isEmpty) {
+    final fileName = '$safeId$extension';
+    if (safeId.isEmpty || !_allowedFileNamePattern.hasMatch(fileName)) {
       throw const AppException(AppErrorCode.activityLocalRecordInvalid);
     }
-    return '$safeId$fileExtension';
+    return fileName;
   }
 
   String _safeFileName(String fileName) {
-    if (RegExp(r'^[A-Za-z0-9_-]+\.gpx$').hasMatch(fileName)) {
+    if (_allowedFileNamePattern.hasMatch(fileName)) {
       return fileName;
     }
     throw const AppException(AppErrorCode.activityLocalGpxMissing);

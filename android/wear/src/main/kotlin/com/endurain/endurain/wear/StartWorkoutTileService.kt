@@ -6,15 +6,18 @@ import androidx.wear.protolayout.LayoutElementBuilders
 import androidx.wear.protolayout.ModifiersBuilders
 import androidx.wear.protolayout.ResourceBuilders
 import androidx.wear.protolayout.TimelineBuilders
+import androidx.wear.protolayout.material3.buttonGroup
 import androidx.wear.protolayout.material3.materialScope
 import androidx.wear.protolayout.material3.primaryLayout
 import androidx.wear.protolayout.material3.text
+import androidx.wear.protolayout.material3.textButton
 import androidx.wear.protolayout.material3.textEdgeButton
 import androidx.wear.protolayout.material3.titleCard
 import androidx.wear.protolayout.types.layoutString
 import androidx.wear.tiles.RequestBuilders
 import androidx.wear.tiles.TileBuilders
 import androidx.wear.tiles.TileService
+import com.endurain.endurain.watchlink.WatchSport
 import com.google.common.util.concurrent.Futures
 import com.google.common.util.concurrent.ListenableFuture
 import kotlinx.coroutines.CoroutineScope
@@ -24,13 +27,8 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.guava.future
 
 /**
- * A tile with the last workout, how many workouts wait for the phone, and a
- * button that opens the app, so a workout starts a swipe away from the watch
- * face. [WorkoutGlance.requestUpdate] asks for a new one when those change.
- *
- * Built with the Material 3 ProtoLayout components, so it follows the
- * system's dynamic colour theme and the tile's layout margins. The glance is
- * read off the main thread, since it lists the outbox.
+ * A tile with quick-launch sport shortcuts ([MainActivity.EXTRA_QUICK_SPORT]),
+ * the last workout summary, pending sync count, and an open-app button.
  */
 class StartWorkoutTileService : TileService() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
@@ -60,34 +58,26 @@ class StartWorkoutTileService : TileService() {
         deviceParameters: DeviceParametersBuilders.DeviceParameters,
         glance: WorkoutGlance,
     ): LayoutElementBuilders.LayoutElement {
-        val opensApp =
-            ModifiersBuilders.Clickable.Builder()
-                .setId(CLICKABLE_ID)
-                .setOnClick(
-                    ActionBuilders.LaunchAction.Builder()
-                        .setAndroidActivity(
-                            ActionBuilders.AndroidActivity.Builder()
-                                .setPackageName(packageName)
-                                .setClassName(MainActivity::class.java.name)
-                                .build(),
-                        )
-                        .build(),
-                )
-                .build()
+        val opensApp = launchClickable(id = CLICKABLE_ID, sport = null)
         val last = glance.lastWorkout
         return materialScope(this, deviceParameters) {
             primaryLayout(
                 titleSlot = { text(getString(R.string.app_name).layoutString) },
                 mainSlot = {
-                    if (last == null) {
-                        text(getString(R.string.last_workout_none).layoutString)
+                    if (last != null) {
+                        LayoutElementBuilders.Column.Builder()
+                            .addContent(
+                                titleCard(
+                                    onClick = launchClickable("quick_last_${last.sport.apiValue}", last.sport),
+                                    title = { text(getString(last.sport.label).layoutString) },
+                                    content = { text(resources.workoutMetrics(last).layoutString) },
+                                    time = { text(workoutDate(last).layoutString) },
+                                ),
+                            )
+                            .addContent(quickSportsRow())
+                            .build()
                     } else {
-                        titleCard(
-                            onClick = opensApp,
-                            title = { text(getString(last.activityType.label).layoutString) },
-                            content = { text(resources.workoutMetrics(last).layoutString) },
-                            time = { text(workoutDate(last).layoutString) },
-                        )
+                        quickSportsRow()
                     }
                 },
                 labelForBottomSlot =
@@ -106,8 +96,45 @@ class StartWorkoutTileService : TileService() {
         }
     }
 
+    private fun androidx.wear.protolayout.material3.MaterialScope.quickSportsRow(): LayoutElementBuilders.LayoutElement =
+        buttonGroup {
+            for (sport in QUICK_SPORTS) {
+                buttonGroupItem {
+                    textButton(
+                        onClick = launchClickable("quick_${sport.apiValue}", sport),
+                        labelContent = { text(getString(sport.label).layoutString) },
+                    )
+                }
+            }
+        }
+
+    private fun launchClickable(
+        id: String,
+        sport: WatchSport?,
+    ): ModifiersBuilders.Clickable {
+        val activityBuilder =
+            ActionBuilders.AndroidActivity.Builder()
+                .setPackageName(packageName)
+                .setClassName(MainActivity::class.java.name)
+        if (sport != null) {
+            activityBuilder.addKeyToExtraMapping(
+                MainActivity.EXTRA_QUICK_SPORT,
+                ActionBuilders.AndroidStringExtra.Builder().setValue(sport.apiValue).build(),
+            )
+        }
+        return ModifiersBuilders.Clickable.Builder()
+            .setId(id)
+            .setOnClick(
+                ActionBuilders.LaunchAction.Builder()
+                    .setAndroidActivity(activityBuilder.build())
+                    .build(),
+            )
+            .build()
+    }
+
     private companion object {
-        const val RESOURCES_VERSION = "1"
+        const val RESOURCES_VERSION = "2"
         const val CLICKABLE_ID = "start_workout"
+        val QUICK_SPORTS = listOf(WatchSport.RUN, WatchSport.RIDE, WatchSport.TREADMILL)
     }
 }

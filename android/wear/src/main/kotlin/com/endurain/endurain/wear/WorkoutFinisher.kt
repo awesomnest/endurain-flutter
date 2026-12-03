@@ -11,9 +11,9 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
 /**
- * Ends the workout and turns it into a handoff for the phone: the user's
- * end request, the timeout when Health Services never reports it, and the
- * hand-off of a recording whose exercise is gone.
+ * Ends the workout and turns it into a handoff for the phone (or direct Wi-Fi
+ * upload): the user's end request, the timeout when Health Services never
+ * reports it, and the hand-off of a recording whose exercise is gone.
  */
 internal class WorkoutFinisher(
     private val session: WorkoutSession,
@@ -21,6 +21,7 @@ internal class WorkoutFinisher(
     private val handoff: WorkoutHandoff,
     private val platform: WorkoutPlatform,
     private val subscription: ExerciseSubscription,
+    private val bleSensors: BleSensorSource?,
     private val scope: CoroutineScope,
     private val endTimeoutMillis: Long,
 ) {
@@ -61,7 +62,7 @@ internal class WorkoutFinisher(
     }
 
     /**
-     * Saves the last points, queues the handoff and clears the saved
+     * Saves the last points, queues the FIT/handoff and clears the saved
      * recording, all off the main thread; the screen shows "ending" meanwhile.
      * The recording is detached first, so a second call (or a late update)
      * finds nothing to finish.
@@ -72,12 +73,15 @@ internal class WorkoutFinisher(
         endTimeout = null
         val unsaved = session.track.drainUnsaved()
         subscription.unregister()
+        bleSensors?.disconnectAll()
         platform.stopService()
 
         val end = platform.nowMillis()
         val elapsed = session.activeDurationMillis ?: current.elapsedMillis(end)
         val recorded = session.track.points()
+        val samples = session.track.fitSamples()
         val distance = session.state.value.distanceMeters
+        val laps = session.laps.finalizeLaps(end, elapsed, distance)
         session.detach()
         session.state.update { it.copy(phase = WorkoutPhase.Ending) }
 
@@ -88,12 +92,13 @@ internal class WorkoutFinisher(
                 elapsedMillis = elapsed,
                 distanceMeters = distance,
                 hasRoute = recorded.isNotEmpty(),
+                sport = current.sport,
             )
         val queued =
             try {
                 session.writer.submit {
                     session.writer.appendInOrder(unsaved)
-                    handoff.enqueue(current, recorded, summary)
+                    handoff.enqueue(current, recorded, summary, samples = samples, laps = laps)
                 }
             } catch (error: CancellationException) {
                 throw error

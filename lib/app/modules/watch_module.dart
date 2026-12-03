@@ -2,21 +2,19 @@ import 'package:endurain/app/app_infrastructure.dart';
 import 'package:endurain/app/modules/activity_module.dart';
 import 'package:endurain/core/utils/platform_utils.dart';
 import 'package:endurain/features/activity/services/movement_auto_pause_config.dart';
+import 'package:endurain/features/watch/controllers/watch_settings_controller.dart';
 import 'package:endurain/features/watch/models/watch_settings.dart';
 import 'package:endurain/features/watch/repositories/watch_ingestion_ledger.dart';
+import 'package:endurain/features/watch/repositories/watch_settings_repository.dart';
 import 'package:endurain/features/watch/services/watch_companion_service.dart';
+import 'package:endurain/features/watch/services/watch_route_service.dart';
 import 'package:endurain/features/watch/services/watch_session_ingestion_service.dart';
 import 'package:endurain/features/watch/services/watch_transport_adapter.dart';
 import 'package:endurain/features/watch/services/watch_transport_channel.dart';
-import 'package:flutter/foundation.dart';
 
 /// Wires the companion-watch feature: the platform transport, the idempotent
-/// session ingestion, and the app-lifetime coordinator that hands ingested
-/// activities to the existing upload queue.
-///
-/// Depends on [AppInfrastructure] and [ActivityModule]; the watch never talks
-/// to the server itself, it only produces activities the phone already knows
-/// how to store and upload.
+/// session ingestion, route sync, settings storage, and the app-lifetime
+/// coordinator that hands ingested activities to the existing upload queue.
 class WatchModule {
   WatchModule({
     required AppInfrastructure infra,
@@ -27,10 +25,22 @@ class WatchModule {
   final AppInfrastructure _infra;
   final ActivityModule _activity;
 
+  late final WatchTransportAdapter _transport = createTransportAdapter();
+
   /// Durable record of ingested watch sessions, used for deduplication and
   /// to let Health Sync skip workouts a watch session already covers.
   late final WatchIngestionLedger ledger = WatchIngestionLedger(
     preferences: _infra.preferences,
+  );
+
+  late final WatchSettingsRepository settingsRepository =
+      WatchSettingsRepository(
+        preferences: _infra.preferences,
+        secureStorage: _infra.secureStorage,
+      );
+
+  late final WatchRouteService routeService = WatchRouteService(
+    transport: _transport,
   );
 
   late final WatchSessionIngestionService ingestion =
@@ -44,16 +54,40 @@ class WatchModule {
   /// App-lifetime coordinator. Consumers obtain it from the app scope and must
   /// NOT dispose it.
   late final WatchCompanionService companion = WatchCompanionService(
-    transport: createTransportAdapter(),
+    transport: _transport,
     ingestionService: ingestion,
     readSettings: _readSettings,
     onActivitiesIngested: _activity.uploadQueue.drain,
     diagnostics: _infra.diagnostics,
   );
 
-  /// The phone's auto-pause choice, which the watch apps follow.
-  Future<WatchSettings> _readSettings() async =>
+  /// Creates a route-owned [WatchSettingsController] for the Watch settings screen.
+  WatchSettingsController createSettingsController() {
+    return WatchSettingsController(
+      transport: _transport,
+      routeService: routeService,
+      localActivities: _activity.localActivities,
+      settingsRepository: settingsRepository,
+      readBaseSettings: _readBaseSettings,
+    );
+  }
+
+  Future<WatchSettings> _readBaseSettings() async =>
       watchSettingsFor(await _activity.autoPauseSettings.getConfig());
+
+  /// The phone's auto-pause and companion preferences, which the watch follows.
+  Future<WatchSettings> _readSettings() async {
+    final base = await _readBaseSettings();
+    final prefs = await settingsRepository.load();
+    return WatchSettings(
+      autoPauseEnabled: base.autoPauseEnabled,
+      autoPauseDelaySeconds: base.autoPauseDelaySeconds,
+      maxHr: prefs.maxHr,
+      restingHr: prefs.restingHr,
+      directUploadUrl: prefs.directUploadUrl,
+      directUploadApiKey: prefs.directUploadApiKey,
+    );
+  }
 
   /// The [WatchSettings] that carry the phone's [autoPause] configuration.
   static WatchSettings watchSettingsFor(MovementAutoPauseConfig autoPause) =>
@@ -63,16 +97,6 @@ class WatchModule {
       );
 
   /// Builds the watch transport for the current platform.
-  ///
-  /// Android and iOS use the platform-channel transport, served by the
-  /// WatchConnectivity bridge on iOS and the Wearable Data Layer bridge on
-  /// Android. An Android build without the Wear OS link
-  /// (`-Pendurain.wearable=false`) answers "unsupported", which keeps it inert.
-  /// Every other target (desktop, web) gets the inert fallback.
-  ///
-  /// `flutter test` reports [TargetPlatform.android] by default, so tests get
-  /// the platform-channel transport too; with no native handler registered it
-  /// is just as inert.
   WatchTransportAdapter createTransportAdapter() {
     if (isMobilePlatform) {
       return MethodChannelWatchTransport();

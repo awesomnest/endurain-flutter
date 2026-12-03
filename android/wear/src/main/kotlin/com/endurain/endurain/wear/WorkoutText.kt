@@ -2,8 +2,9 @@ package com.endurain.endurain.wear
 
 import android.content.Context
 import android.content.res.Resources
-import com.endurain.endurain.watchlink.WatchActivityType
 import android.text.format.DateUtils
+import com.endurain.endurain.watchlink.WatchActivityType
+import com.endurain.endurain.watchlink.WatchSport
 
 // Workout values as localized text, for the screens and for the surfaces
 // outside the app (ongoing activity, tile, complication).
@@ -44,9 +45,14 @@ internal fun Resources.heartRateMetric(bpm: Int?): MetricText =
 internal fun Resources.paceOrSpeedMetric(
     type: WatchActivityType,
     metersPerSecond: Double?,
+): MetricText = paceOrSpeedMetric(WatchSport.fromActivityType(type), metersPerSecond)
+
+internal fun Resources.paceOrSpeedMetric(
+    sport: WatchSport,
+    metersPerSecond: Double?,
 ): MetricText {
     val imperial = WorkoutFormat.imperial()
-    if (!WorkoutFormat.showsPace(type)) {
+    if (sport.showsSpeed) {
         val speed = WorkoutFormat.speed(metersPerSecond, imperial)
         return MetricText(getString(if (imperial) R.string.speed_mph else R.string.speed_kmh, speed), speed)
     }
@@ -61,7 +67,7 @@ internal fun Resources.workoutMetrics(summary: WorkoutSummary): String =
 
 /** The activity and metrics of [summary], such as "Run · 5.20 km · 32:10". */
 internal fun Resources.workoutLine(summary: WorkoutSummary): String =
-    getString(summary.activityType.label) + getString(R.string.metric_separator) + workoutMetrics(summary)
+    getString(summary.sport.label) + getString(R.string.metric_separator) + workoutMetrics(summary)
 
 /** The day [summary] ended, such as "Nov 27", with the year when it is not this one. */
 internal fun Context.workoutDate(summary: WorkoutSummary): String =

@@ -40,7 +40,12 @@ data class WatchRecording(
     val autoPauseEnabled: Boolean = false,
     /** Whether the current pause was made by auto-pause rather than the user. */
     val pausedAutomatically: Boolean = false,
+    /** Optional extended [WatchSport.apiValue] for indoor sports (`treadmill`, `indoor_ride`, `strength`). */
+    val sportApiValue: String? = null,
 ) {
+    val sport: WatchSport
+        get() = WatchSport.fromApiValue(sportApiValue) ?: WatchSport.fromActivityType(activityType)
+
     val isPaused: Boolean
         get() = currentRunStartedAtMillis == null
 
@@ -83,6 +88,7 @@ data class WatchRecording(
             lastDistanceMeters?.let { put("lastDistanceMeters", it) }
             put("autoPauseEnabled", autoPauseEnabled)
             put("pausedAutomatically", pausedAutomatically)
+            sportApiValue?.let { put("sport", it) }
         }
 
     companion object {
@@ -103,6 +109,7 @@ data class WatchRecording(
                 // Recordings saved before auto-pause existed ran without it.
                 autoPauseEnabled = json.optBoolean("autoPauseEnabled", false),
                 pausedAutomatically = json.optBoolean("pausedAutomatically", false),
+                sportApiValue = json.optString("sport", "").takeIf { it.isNotEmpty() },
             )
         }
     }

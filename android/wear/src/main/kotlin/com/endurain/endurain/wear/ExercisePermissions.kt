@@ -1,6 +1,7 @@
 package com.endurain.endurain.wear
 
 import android.Manifest
+import com.endurain.endurain.watchlink.WatchSport
 
 /** What a workout can measure; mapped to Health Services data types by [WorkoutRecorder]. */
 enum class WorkoutMetric {
@@ -24,8 +25,8 @@ enum class LocationDenial {
  * types other than the permission names so it is testable on the JVM.
  *
  * Health Services rejects an exercise that requests a data type whose
- * permission is missing, so the start flow, which only insists on location,
- * must leave out what the user declined.
+ * permission is missing, so the start flow, which only insists on location
+ * for outdoor sports, must leave out what the user declined.
  */
 object ExercisePermissions {
     /** API 36 replaced BODY_SENSORS with the Health Connect heart-rate permission. */
@@ -43,9 +44,9 @@ object ExercisePermissions {
         }
 
     /**
-     * What the start flow asks for in one prompt. Android lets the user
-     * downgrade to approximate location, so both location permissions are
-     * requested together; only the precise one is accepted to start.
+     * What the start flow asks for in one prompt for outdoor sports. Android
+     * lets the user downgrade to approximate location, so both location
+     * permissions are requested together; only the precise one is accepted to start.
      */
     fun requestedAtStart(sdkInt: Int): Array<String> =
         buildList {
@@ -55,6 +56,35 @@ object ExercisePermissions {
             add(heartRate(sdkInt))
             if (sdkInt >= 33) add(Manifest.permission.POST_NOTIFICATIONS)
         }.toTypedArray()
+
+    /**
+     * Permissions requested before starting [sport]: omits location for indoor
+     * sports (`requiresGps == false`) so they start without GPS permission.
+     */
+    fun requestedAtStart(
+        sdkInt: Int,
+        sport: WatchSport,
+    ): Array<String> =
+        if (sport.requiresGps) {
+            requestedAtStart(sdkInt)
+        } else {
+            buildList {
+                add(Manifest.permission.ACTIVITY_RECOGNITION)
+                add(heartRate(sdkInt))
+                if (sdkInt >= 33) add(Manifest.permission.POST_NOTIFICATIONS)
+            }.toTypedArray()
+        }
+
+    /** Runtime Bluetooth permissions needed to scan/connect BLE sensors on API 31+. */
+    fun bluetoothPermissions(sdkInt: Int): Array<String> =
+        if (sdkInt >= 31) {
+            arrayOf(
+                Manifest.permission.BLUETOOTH_SCAN,
+                Manifest.permission.BLUETOOTH_CONNECT,
+            )
+        } else {
+            emptyArray()
+        }
 
     /** The metrics whose permission [isGranted] reports as granted. */
     fun permitted(

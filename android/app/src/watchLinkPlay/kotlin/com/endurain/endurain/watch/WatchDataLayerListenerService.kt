@@ -17,16 +17,30 @@ import com.google.android.gms.wearable.WearableListenerService
 class WatchDataLayerListenerService : WearableListenerService() {
     override fun onDataChanged(dataEvents: DataEventBuffer) {
         val inbox = WatchInbox.create(applicationContext)
+        val fitInbox = WatchFitInbox.create(applicationContext)
         var received = false
         for (event in dataEvents) {
             val path = event.dataItem.uri.path
-            val sessionId = WatchProtocol.sessionIdFromPath(path, WatchProtocol.HANDOFF_PATH_PREFIX) ?: continue
-            when (event.type) {
-                DataEvent.TYPE_CHANGED ->
-                    if (DataLayerWatchLink.storeHandoff(applicationContext, event.dataItem, inbox)) {
-                        received = true
-                    }
-                DataEvent.TYPE_DELETED -> deleteAcknowledgement(sessionId)
+            val handoffId = WatchProtocol.sessionIdFromPath(path, WatchProtocol.HANDOFF_PATH_PREFIX)
+            if (handoffId != null) {
+                when (event.type) {
+                    DataEvent.TYPE_CHANGED ->
+                        if (DataLayerWatchLink.storeHandoff(applicationContext, event.dataItem, inbox)) {
+                            received = true
+                        }
+                    DataEvent.TYPE_DELETED -> deleteAcknowledgement(WatchProtocol.ackPath(handoffId))
+                }
+                continue
+            }
+            val fitSessionId = WatchProtocol.sessionIdFromPath(path, WatchFitProtocol.FIT_HANDOFF_PATH_PREFIX)
+            if (fitSessionId != null) {
+                when (event.type) {
+                    DataEvent.TYPE_CHANGED ->
+                        if (DataLayerWatchLink.storeFitHandoff(applicationContext, event.dataItem, fitInbox)) {
+                            received = true
+                        }
+                    DataEvent.TYPE_DELETED -> deleteAcknowledgement(WatchProtocol.fitAckPath(fitSessionId))
+                }
             }
         }
         if (received) {
@@ -34,8 +48,8 @@ class WatchDataLayerListenerService : WearableListenerService() {
         }
     }
 
-    private fun deleteAcknowledgement(sessionId: String) {
-        val uri = WatchProtocol.dataLayerUri(WatchProtocol.ackPath(sessionId))
+    private fun deleteAcknowledgement(ackPath: String) {
+        val uri = WatchProtocol.dataLayerUri(ackPath)
         Wearable.getDataClient(applicationContext).deleteDataItems(uri).addOnFailureListener { error ->
             Log.w("EndurainWatch", "Could not drop a watch acknowledgement", error)
         }

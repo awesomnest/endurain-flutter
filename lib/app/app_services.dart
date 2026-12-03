@@ -1,6 +1,7 @@
 import 'package:endurain/app/app_infrastructure.dart';
 import 'package:endurain/app/local_data_deletion.dart';
 import 'package:endurain/app/modules/activity_module.dart';
+import 'package:endurain/app/modules/analytics_module.dart';
 import 'package:endurain/app/modules/auth_module.dart';
 import 'package:endurain/app/modules/health_module.dart';
 import 'package:endurain/app/modules/sensors_module.dart';
@@ -69,6 +70,10 @@ class AppServices {
     infra: _infra,
     activity: _activity,
   );
+  late final AnalyticsModule _analytics = AnalyticsModule(
+    infra: _infra,
+    auth: _auth,
+  );
 
   // ── Session ────────────────────────────────────────────────────────────────
 
@@ -100,6 +105,7 @@ class AppServices {
   ActivityModule get activity => _activity;
   HealthModule get health => _health;
   WatchModule get watch => _watch;
+  AnalyticsModule get analytics => _analytics;
 
   // ── Cross-module builders ──────────────────────────────────────────────────
 

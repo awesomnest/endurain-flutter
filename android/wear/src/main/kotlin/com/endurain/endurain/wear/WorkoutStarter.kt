@@ -4,6 +4,7 @@ import android.util.Log
 import com.endurain.endurain.watchlink.WatchActivityType
 import com.endurain.endurain.watchlink.WatchRecording
 import com.endurain.endurain.watchlink.WatchRecordingStore
+import com.endurain.endurain.watchlink.WatchSport
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.StateFlow
@@ -12,9 +13,9 @@ import kotlinx.coroutines.launch
 import java.util.UUID
 
 /**
- * Starts a workout: checks what the watch can record, asks before taking
- * over another app's workout, runs the optional countdown and begins the
- * exercise.
+ * Starts a workout (outdoor or indoor): checks what the watch can record,
+ * asks before taking over another app's workout, runs the optional countdown
+ * and begins the exercise.
  */
 internal class WorkoutStarter(
     private val session: WorkoutSession,
@@ -24,6 +25,8 @@ internal class WorkoutStarter(
     private val subscription: ExerciseSubscription,
     private val countdownSeconds: StateFlow<Int>,
     private val phoneSettings: WatchSettingsStore,
+    private val bleSensors: BleSensorSource?,
+    private val routeProvider: () -> WatchRoute?,
     private val scope: CoroutineScope,
     countdownTickMillis: Long,
 ) {
@@ -38,7 +41,7 @@ internal class WorkoutStarter(
 
     /** A start waiting for the takeover confirmation or the countdown. */
     private data class PlannedStart(
-        val type: WatchActivityType,
+        val sport: WatchSport,
         val metrics: Set<WorkoutMetric>,
         val autoPauseSupported: Boolean,
     )
@@ -48,31 +51,40 @@ internal class WorkoutStarter(
     /** Whether the start flow prepared or started an exercise that [failStart] must end. */
     private var exerciseNeedsEnding = false
 
-    fun start(type: WatchActivityType) {
+    fun start(type: WatchActivityType) = start(WatchSport.fromActivityType(type))
+
+    fun start(sport: WatchSport) {
         session.state.update { it.copy(phase = WorkoutPhase.Starting, errorMessage = null) }
         exerciseNeedsEnding = false
         scope.launch {
             try {
-                val support = gateway.support(type)
+                val support = gateway.support(sport)
                 if (support == null) {
                     session.fail(R.string.exercise_unsupported)
                     return@launch
                 }
-                // Only location is required to start, so leave out what the
-                // user declined: Health Services rejects the whole exercise
-                // when a requested data type lacks its permission. The warm-up
-                // types derive from these, so they are filtered too.
+                val supportedMetrics =
+                    if (sport.requiresGps) support.metrics else support.metrics - WorkoutMetric.LOCATION
+                // Leave out metrics whose permission the user declined: Health
+                // Services rejects an exercise when any requested data type
+                // lacks its permission.
                 val metrics =
                     ExercisePermissions.permitted(platform.sdkInt, platform::isGranted)
-                        .filter { it in support.metrics }
+                        .filter { it in supportedMetrics }
                         .toSet()
-                session.noteMissingPermissions(support.metrics)
-                val plan = PlannedStart(type, metrics, support.autoPause)
+                session.noteMissingPermissions(supportedMetrics)
+                val plan = PlannedStart(sport, metrics, support.autoPause)
 
                 if (gateway.otherAppHasExerciseOrFalse()) {
                     // Starting would end that workout: ask first.
                     pendingStart = plan
-                    session.state.update { it.copy(phase = WorkoutPhase.ConfirmingTakeover, activityType = type) }
+                    session.state.update {
+                        it.copy(
+                            phase = WorkoutPhase.ConfirmingTakeover,
+                            activityType = sport.legacyActivityType,
+                            sport = sport,
+                        )
+                    }
                     return@launch
                 }
                 proceedStart(plan)
@@ -133,6 +145,7 @@ internal class WorkoutStarter(
         pendingStart = null
         session.state.update { WorkoutUiState() }
         platform.stopService()
+        bleSensors?.disconnectAll()
         // Ends the prepared exercise so the sensors stop warming up.
         subscription.unregister()
         scope.launchLogged("end the prepared exercise") { gateway.end() }
@@ -144,8 +157,9 @@ internal class WorkoutStarter(
     ) {
         // Registered first so the warm-up's GPS availability reaches the screen.
         subscription.register()
+        bleSensors?.connectSaved()
         try {
-            gateway.prepare(plan.type, plan.metrics)
+            gateway.prepare(plan.sport, plan.metrics)
             exerciseNeedsEnding = true
         } catch (error: CancellationException) {
             throw error
@@ -158,7 +172,11 @@ internal class WorkoutStarter(
         pendingStart = plan
         val endsAt = platform.nowMillis() + seconds * 1000L
         session.state.update {
-            it.copy(phase = WorkoutPhase.CountingDown(endsAt), activityType = plan.type)
+            it.copy(
+                phase = WorkoutPhase.CountingDown(endsAt),
+                activityType = plan.sport.legacyActivityType,
+                sport = plan.sport,
+            )
         }
         countdown.start(endsAt)
     }
@@ -186,15 +204,17 @@ internal class WorkoutStarter(
         val autoPause = plan.autoPauseSupported && phoneSettings.autoPauseEnabled() == true
         val newRecording =
             WatchRecording(
-                UUID.randomUUID().toString(),
-                plan.type,
-                platform.nowMillis(),
+                sessionId = UUID.randomUUID().toString(),
+                activityType = plan.sport.legacyActivityType,
+                startedAtMillis = platform.nowMillis(),
                 autoPauseEnabled = autoPause,
+                sportApiValue = plan.sport.apiValue,
             )
         session.writer.submit { store.begin(newRecording) }
-        session.attach(newRecording, emptyList())
+        session.attach(newRecording, emptyList(), route = routeProvider())
         subscription.register()
-        gateway.start(plan.type, plan.metrics, autoPause)
+        bleSensors?.connectSaved()
+        gateway.start(plan.sport, plan.metrics, autoPause)
         exerciseNeedsEnding = true
         // After a countdown the service is already in the foreground; this
         // only switches its notification to "recording". Android can refuse
@@ -208,6 +228,7 @@ internal class WorkoutStarter(
     private fun failStart(error: Exception) {
         Log.w(TAG, "Could not start a workout", error)
         platform.stopService()
+        bleSensors?.disconnectAll()
         session.writer.postClear()
         session.detach()
         subscription.unregister()

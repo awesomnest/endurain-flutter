@@ -10,7 +10,7 @@ import kotlinx.coroutines.flow.update
 /**
  * The state of the workout being recorded, shared by the recorder's
  * collaborators ([WorkoutStarter], [WorkoutFinisher], [WorkoutRestorer]):
- * the UI state, the timing [recording] and the GPS [track].
+ * the UI state, the timing [recording], the GPS/FIT [track], and [laps].
  *
  * Everything here is touched from the main thread only; the disk is reached
  * through the [writer], which performs the I/O on its own dispatcher and in
@@ -22,10 +22,13 @@ internal class WorkoutSession(
 ) {
     val state = MutableStateFlow(WorkoutUiState())
     val track = WorkoutTrack()
+    val laps = LapTracker()
 
     var recording: WatchRecording? = null
         private set
     var activeDurationMillis: Long? = null
+    var activeRoute: WatchRoute? = null
+    var wasOffRoute: Boolean = false
 
     /** The distance last handed to the writer, so an unchanged one is not saved again. */
     private var persistedDistance: Double? = null
@@ -37,16 +40,25 @@ internal class WorkoutSession(
     fun attach(
         newRecording: WatchRecording,
         savedPoints: List<WatchRecordedPoint>,
+        route: WatchRoute? = null,
     ) {
         recording = newRecording
         track.reset(savedPoints)
+        laps.reset(
+            startWallMillis = newRecording.startedAtMillis,
+            startTimerMillis = newRecording.elapsedMillis(platform.nowMillis()),
+            startDistanceMeters = newRecording.lastDistanceMeters,
+        )
         activeDurationMillis = null
+        activeRoute = if (newRecording.sport.requiresGps) route else null
+        wasOffRoute = false
         persistedDistance = newRecording.lastDistanceMeters
         shownMetrics = null
         state.update {
             WorkoutUiState(
                 phase = it.phase,
                 activityType = newRecording.activityType,
+                sport = newRecording.sport,
                 // The warm-up may already have reported the sensors' availability.
                 locationStatus = it.locationStatus,
                 heartRateStatus = it.heartRateStatus,
@@ -55,6 +67,12 @@ internal class WorkoutSession(
                 // Health Services only sends the total when it changes, so
                 // keep the last one known instead of showing 0.
                 distanceMeters = newRecording.lastDistanceMeters,
+                heartRateBpm = if (it.externalHrConnected) it.heartRateBpm else null,
+                hrZone = if (it.externalHrConnected) it.hrZone else null,
+                cadenceRpm = it.cadenceRpm,
+                powerWatts = it.powerWatts,
+                externalHrConnected = it.externalHrConnected,
+                activeRouteName = activeRoute?.name,
             )
         }
     }
@@ -62,7 +80,10 @@ internal class WorkoutSession(
     fun detach() {
         recording = null
         track.reset()
+        laps.reset()
         activeDurationMillis = null
+        activeRoute = null
+        wasOffRoute = false
         persistedDistance = null
         shownMetrics = null
     }

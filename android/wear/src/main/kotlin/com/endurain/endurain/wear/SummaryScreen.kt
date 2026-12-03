@@ -52,8 +52,14 @@ internal fun SummaryScreen(
                 }
             }
             item {
+                val messageRes =
+                    when {
+                        summary.uploadedViaWifi -> R.string.summary_uploaded_wifi
+                        summary.hasRoute || !summary.sport.requiresGps -> R.string.summary_uploads
+                        else -> R.string.summary_no_route
+                    }
                 FootnoteText(
-                    stringResource(if (summary.hasRoute) R.string.summary_uploads else R.string.summary_no_route),
+                    stringResource(messageRes),
                     Modifier.transformedHeight(this, transformationSpec),
                 )
             }

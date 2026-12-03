@@ -60,4 +60,36 @@
     <string name="heart_rate_none" translatable="false">♥ --</string>
     <string name="heart_rate_none_value" translatable="false">--</string>
     <string name="heart_rate_description" tools:ignore="PluralsCandidate">Heart rate %1$d beats per minute</string>
+    <string name="activity_treadmill">Treadmill</string>
+    <string name="activity_indoor_ride">Indoor ride</string>
+    <string name="activity_strength">Strength</string>
+    <string name="lap">Lap</string>
+    <string name="lap_counter">Lap %1$d · %2$s</string>
+    <string name="cadence_rpm">%1$d rpm</string>
+    <string name="power_watts">%1$d W</string>
+    <string name="history">History</string>
+    <string name="history_empty">No workouts recorded yet.</string>
+    <string name="status_pending">Pending</string>
+    <string name="status_synced_phone">Synced</string>
+    <string name="status_uploaded_wifi">Wi-Fi uploaded</string>
+    <string name="status_failed">Failed</string>
+    <string name="retry">Retry</string>
+    <string name="back">Back</string>
+    <string name="sensors">Sensors</string>
+    <string name="sensors_empty">No BLE sensors saved.</string>
+    <string name="sensors_scan">Scan sensors</string>
+    <string name="sensors_stop_scan">Stop scan</string>
+    <string name="sensors_connected">Connected</string>
+    <string name="sensors_saved_header">Saved</string>
+    <string name="sensors_found_header">Nearby</string>
+    <string name="sensors_remove">Remove</string>
+    <string name="sensor_type_hr">HR</string>
+    <string name="sensor_type_cadence">Cadence</string>
+    <string name="sensor_type_power">Power</string>
+    <string name="route_setting">Route: %1$s</string>
+    <string name="route_none">None</string>
+    <string name="route_off_route">Off route (%1$d m)</string>
+    <string name="route_remaining">Left: %1$s</string>
+    <string name="route_waiting_gps">Waiting for GPS…</string>
+    <string name="summary_uploaded_wifi">Uploaded directly to Endurain over Wi-Fi.</string>
 </resources>

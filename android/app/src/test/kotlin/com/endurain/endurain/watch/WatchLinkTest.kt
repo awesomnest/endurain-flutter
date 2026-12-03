@@ -148,14 +148,16 @@ class WatchLinkStateTest {
 class WatchTransportChannelTest {
     private lateinit var directory: File
     private lateinit var inbox: HandoffFileStore
+    private lateinit var fitInbox: WatchFitInbox
     private val link = FakeWatchLink()
     private lateinit var channel: WatchTransportChannel
 
     @Before
     fun setUp() {
         directory = Files.createTempDirectory("inbox").toFile()
-        inbox = HandoffFileStore(directory)
-        channel = WatchTransportChannel(link, inbox, DirectExecutor())
+        inbox = HandoffFileStore(File(directory, "watch_inbox"))
+        fitInbox = WatchFitInbox(File(directory, WatchFitInbox.DIRECTORY_NAME))
+        channel = WatchTransportChannel(link, inbox, DirectExecutor(), fitInbox)
     }
 
     @After
@@ -244,8 +246,157 @@ class WatchTransportChannelTest {
     }
 
     @Test
+    fun drainsFitHandoffsAfterPullingFromTheLink() {
+        val fitBytes = byteArrayOf(0x0E, 0x10, 0x2E, 0x46, 0x49, 0x54)
+        val metadata =
+            WatchFitMetadata(
+                sessionId = "fit-1",
+                activityType = "run",
+                startedAt = "2026-06-03T09:00:00.000Z",
+                endedAt = "2026-06-03T09:30:00.000Z",
+                elapsedSeconds = 1800,
+                distanceMeters = 5200.5,
+                pointCount = 0,
+            )
+        link.pendingFit = mapOf("fit-1" to (metadata to fitBytes))
+
+        @Suppress("UNCHECKED_CAST")
+        val handoffs = call("drainFitHandoffs", mapOf("version" to 1)).value as List<Map<String, Any?>>
+
+        assertEquals(1, handoffs.size)
+        val payload = handoffs.single()
+        assertEquals("fit-1", payload[WatchFitProtocol.KEY_SESSION_ID])
+        assertEquals("run", payload[WatchFitProtocol.KEY_ACTIVITY_TYPE])
+        assertEquals(1800, payload[WatchFitProtocol.KEY_ELAPSED_SECONDS])
+        assertEquals(5200.5, payload[WatchFitProtocol.KEY_DISTANCE_METERS])
+        assertEquals(0, payload[WatchFitProtocol.KEY_POINT_COUNT])
+        assertTrue(fitBytes.contentEquals(payload[WatchFitProtocol.KEY_FIT_BYTES] as ByteArray))
+    }
+
+    @Test
+    fun acknowledgeFitRemovesTheSessionAndTellsTheWatch() {
+        val metadata =
+            WatchFitMetadata(
+                sessionId = "fit-ack",
+                activityType = "ride",
+                startedAt = "2026-06-03T09:00:00.000Z",
+                endedAt = "2026-06-03T09:10:00.000Z",
+                elapsedSeconds = 600,
+                distanceMeters = 0.0,
+                pointCount = 0,
+            )
+        fitInbox.save(metadata, byteArrayOf(1, 2, 3))
+
+        val result = call("acknowledgeFitHandoff", mapOf("version" to 1, "sessionId" to "fit-ack"))
+
+        assertTrue(result.succeeded)
+        assertFalse(fitInbox.has("fit-ack"))
+        assertEquals(listOf("fit-ack"), link.acknowledgedFit)
+    }
+
+    @Test
+    fun acknowledgeFitRequiresASessionId() {
+        val result = call("acknowledgeFitHandoff", mapOf("version" to 1))
+        assertEquals(WatchTransportChannel.ERROR_INVALID_ARGUMENTS, result.errorCode)
+    }
+
+    @Test
+    fun publishedExtendedSettingsReachTheWatch() {
+        val result =
+            call(
+                "publishSettings",
+                mapOf(
+                    "version" to 1,
+                    "autoPauseEnabled" to true,
+                    "autoPauseDelaySeconds" to 10,
+                    "maxHr" to 192,
+                    "restingHr" to 52,
+                    "directUploadUrl" to "http://192.168.1.50:8080",
+                    "directUploadApiKey" to "secret-key",
+                ),
+            )
+
+        assertTrue(result.succeeded)
+        assertEquals(
+            listOf(
+                WatchSettings(
+                    autoPauseEnabled = true,
+                    autoPauseDelaySeconds = 10,
+                    maxHr = 192,
+                    restingHr = 52,
+                    directUploadUrl = "http://192.168.1.50:8080",
+                    directUploadApiKey = "secret-key",
+                ),
+            ),
+            link.published,
+        )
+    }
+
+    @Test
+    fun publishingSettingsRejectsNonPositiveHeartRate() {
+        val result =
+            call(
+                "publishSettings",
+                mapOf("version" to 1, "autoPauseEnabled" to true, "autoPauseDelaySeconds" to 5, "maxHr" to 0),
+            )
+
+        assertEquals(WatchTransportChannel.ERROR_INVALID_ARGUMENTS, result.errorCode)
+        assertTrue(link.published.isEmpty())
+    }
+
+    @Test
+    fun pushRouteEncodesWireJsonAndCallsLink() {
+        val result =
+            call(
+                "pushRoute",
+                mapOf(
+                    "version" to 1,
+                    "id" to "route-1",
+                    "name" to "River Loop",
+                    "pointsJson" to "[[41.1,-8.6],[41.2,-8.5]]",
+                ),
+            )
+
+        assertTrue(result.succeeded)
+        val payload = link.pushedRoutes["route-1"]
+        assertNotNull(payload)
+        val json = JSONObject(String(payload!!, Charsets.UTF_8))
+        assertEquals("route-1", json.getString("id"))
+        assertEquals("River Loop", json.getString("name"))
+        assertEquals(2, json.getJSONArray("points").length())
+    }
+
+    @Test
+    fun pushRouteRejectsMalformedOrEmptyPoints() {
+        val malformed =
+            call(
+                "pushRoute",
+                mapOf("version" to 1, "id" to "r", "name" to "Loop", "pointsJson" to "not-json"),
+            )
+        assertEquals(WatchTransportChannel.ERROR_INVALID_ARGUMENTS, malformed.errorCode)
+
+        val empty =
+            call(
+                "pushRoute",
+                mapOf("version" to 1, "id" to "r", "name" to "Loop", "pointsJson" to "[]"),
+            )
+        assertEquals(WatchTransportChannel.ERROR_INVALID_ARGUMENTS, empty.errorCode)
+        assertTrue(link.pushedRoutes.isEmpty())
+    }
+
+    @Test
+    fun deleteRouteForwardsToLinkAndValidatesId() {
+        val missing = call("deleteRoute", mapOf("version" to 1))
+        assertEquals(WatchTransportChannel.ERROR_INVALID_ARGUMENTS, missing.errorCode)
+
+        val result = call("deleteRoute", mapOf("version" to 1, "id" to "route-1"))
+        assertTrue(result.succeeded)
+        assertEquals(listOf("route-1"), link.deletedRoutes)
+    }
+
+    @Test
     fun unregisteringAnOlderChannelKeepsTheNewerEnginesHandoffListener() {
-        val newer = WatchTransportChannel(FakeWatchLink(), inbox, DirectExecutor())
+        val newer = WatchTransportChannel(FakeWatchLink(), inbox, DirectExecutor(), fitInbox)
         channel.register(NoopMessenger())
         newer.register(NoopMessenger())
 
@@ -275,8 +426,12 @@ class WatchTransportChannelTest {
     private class FakeWatchLink : WatchLink {
         var status = "connected"
         var pending: Map<String, ByteArray> = emptyMap()
+        var pendingFit: Map<String, Pair<WatchFitMetadata, ByteArray>> = emptyMap()
         val acknowledged = mutableListOf<String>()
+        val acknowledgedFit = mutableListOf<String>()
         val published = mutableListOf<WatchSettings>()
+        val pushedRoutes = mutableMapOf<String, ByteArray>()
+        val deletedRoutes = mutableListOf<String>()
 
         override fun linkStatus(): String = status
 
@@ -290,6 +445,22 @@ class WatchTransportChannelTest {
 
         override fun acknowledge(sessionId: String) {
             acknowledged += sessionId
+        }
+
+        override fun pullPendingFitHandoffs(fitInbox: WatchFitInbox) {
+            pendingFit.values.forEach { (meta, bytes) -> fitInbox.save(meta, bytes) }
+        }
+
+        override fun acknowledgeFit(sessionId: String) {
+            acknowledgedFit += sessionId
+        }
+
+        override fun pushRoute(routeId: String, routeJson: ByteArray) {
+            pushedRoutes[routeId] = routeJson
+        }
+
+        override fun deleteRoute(routeId: String) {
+            deletedRoutes += routeId
         }
 
         override fun startObserving(onLinkStatusChanged: (String) -> Unit) {}

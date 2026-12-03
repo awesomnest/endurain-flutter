@@ -215,6 +215,14 @@ class _SettingsScreenState extends State<SettingsScreen> with OwnedControllers {
                       subtitle: l10n.sensorsSettingsSubtitle,
                       destination: widget.destinations.sensors,
                     ),
+                    if (widget.destinations.watch != null)
+                      _SettingsNavTile(
+                        materialIcon: Icons.watch,
+                        cupertinoIcon: CupertinoIcons.device_phone_portrait,
+                        title: 'Wear OS Watch',
+                        subtitle: 'HR zones, direct Wi-Fi upload & GPX routes',
+                        destination: widget.destinations.watch,
+                      ),
                     if (widget.healthSyncEnabled && !widget.isGuest)
                       _SettingsNavTile(
                         materialIcon: Icons.monitor_heart,

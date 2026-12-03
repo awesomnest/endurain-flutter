@@ -82,6 +82,7 @@ GoRouter buildAppRouter({
           listenable: session,
           builder: (context, _) => AppBottomNav(
             mapTab: screens.map,
+            analyticsTab: screens.analytics,
             settingsTab: (context) => screens.settings(
               context,
               onLogout: onLogout,

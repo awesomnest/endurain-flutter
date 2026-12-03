@@ -364,6 +364,33 @@ void main() {
 
       expect(find.byType(ActivityRouteMap), findsNothing);
     });
+
+    testWidgets('omits the route map for binary .fit records', (tester) async {
+      final fitRecord = _baseRecord.copyWith(gpxFileName: 'rec-1.fit');
+      final controller = _LoadedController(
+        record: fitRecord,
+        hasGpxValue: true,
+        route: route(),
+      );
+      addTearDown(controller.dispose);
+
+      await tester.pumpWidget(
+        AdaptiveApp(
+          title: 'Test',
+          home: ActivityDetailsScreen(
+            urlLauncher: const UrlLauncherService(),
+            recordId: fitRecord.id,
+            controller: controller,
+            tileServerUrlProvider: () async =>
+                'https://tile.example/{z}/{x}/{y}.png',
+          ),
+        ),
+      );
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 100));
+
+      expect(find.byType(ActivityRouteMap), findsNothing);
+    });
   });
 
   group('ActivityDetailsScreen – embedded pane', () {

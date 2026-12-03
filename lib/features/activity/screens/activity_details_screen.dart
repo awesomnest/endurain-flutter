@@ -264,7 +264,8 @@ class _ActivityDetailsScreenState extends State<ActivityDetailsScreen>
   /// key includes the upload status so the map re-evaluates if the GPX is
   /// cleaned up after a successful upload.
   Future<_ActivityRouteMapData?> _routeMapFor(LocalActivityRecord record) {
-    final key = '${record.id}:${record.uploadStatus.name}';
+    final key =
+        '${record.id}:${record.uploadStatus.name}:${record.gpxFileName}';
     if (_routeMapKey != key || _routeMapFuture == null) {
       _routeMapKey = key;
       _routeMapFuture = _loadRouteMap(record);
@@ -275,6 +276,9 @@ class _ActivityDetailsScreenState extends State<ActivityDetailsScreen>
   Future<_ActivityRouteMapData?> _loadRouteMap(
     LocalActivityRecord record,
   ) async {
+    if (record.gpxFileName.toLowerCase().endsWith('.fit')) {
+      return null;
+    }
     final provider = widget.tileServerUrlProvider;
     if (provider == null) {
       return null;

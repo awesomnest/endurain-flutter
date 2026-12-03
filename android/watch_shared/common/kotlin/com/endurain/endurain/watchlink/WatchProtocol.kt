@@ -35,13 +35,32 @@ object WatchProtocol {
     const val ACK_PATH_PREFIX = "/endurain/ack/"
     const val SETTINGS_PATH = "/endurain/settings"
 
+    const val FIT_HANDOFF_PATH_PREFIX = "/endurain/fit_handoff"
+    const val FIT_ACK_PATH_PREFIX = "/endurain/fit_ack"
+    const val ROUTE_PATH_PREFIX = "/endurain/route"
+    const val FIT_ASSET_KEY = "fit_bytes"
+    const val ROUTE_ASSET_KEY = "route_json"
+
     const val KEY_SESSION_ID = "sessionId"
     const val KEY_VERSION = "version"
     const val KEY_PAYLOAD = "payload"
 
+    /** Metadata keys carried on `/endurain/fit_handoff/<hex>` Data Layer items. */
+    const val KEY_FIT_SESSION_ID = "session_id"
+    const val KEY_ACTIVITY_TYPE = "activity_type"
+    const val KEY_STARTED_AT = "started_at"
+    const val KEY_ENDED_AT = "ended_at"
+    const val KEY_ELAPSED_SECONDS = "elapsed_seconds"
+    const val KEY_DISTANCE_METERS = "distance_meters"
+    const val KEY_POINT_COUNT = "point_count"
+
     /** Mirror the Dart `WatchTransportChannelContract` argument names. */
     const val KEY_AUTO_PAUSE_ENABLED = "autoPauseEnabled"
     const val KEY_AUTO_PAUSE_DELAY_SECONDS = "autoPauseDelaySeconds"
+    const val KEY_MAX_HR = "maxHr"
+    const val KEY_RESTING_HR = "restingHr"
+    const val KEY_DIRECT_UPLOAD_URL = "directUploadUrl"
+    const val KEY_DIRECT_UPLOAD_API_KEY = "directUploadApiKey"
 
     /** The shortest auto-pause delay a settings payload may carry, as `WatchProtocol.swift` checks. */
     const val MIN_AUTO_PAUSE_DELAY_SECONDS = 1
@@ -67,6 +86,21 @@ object WatchProtocol {
 
     fun ackPath(sessionId: String): String =
         ACK_PATH_PREFIX + HandoffFileStore.encode(sessionId)
+
+    fun fitHandoffPath(sessionId: String): String =
+        "$FIT_HANDOFF_PATH_PREFIX/${HandoffFileStore.encode(sessionId)}"
+
+    fun fitAckPath(sessionId: String): String =
+        "$FIT_ACK_PATH_PREFIX/${HandoffFileStore.encode(sessionId)}"
+
+    fun routePath(routeId: String): String =
+        "$ROUTE_PATH_PREFIX/${HandoffFileStore.encode(routeId)}"
+
+    fun sessionIdFromFitAckPath(path: String?): String? =
+        sessionIdFromPath(path, "$FIT_ACK_PATH_PREFIX/")
+
+    fun routeIdFromPath(path: String?): String? =
+        sessionIdFromPath(path, "$ROUTE_PATH_PREFIX/")
 
     /** The Data Layer URI of an item at [path], for `getDataItems` and `deleteDataItems`. */
     fun dataLayerUri(path: String): Uri = Uri.Builder().scheme(DATA_LAYER_SCHEME).path(path).build()

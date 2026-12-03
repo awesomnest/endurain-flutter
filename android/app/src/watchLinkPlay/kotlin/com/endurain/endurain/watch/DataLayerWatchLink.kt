@@ -6,6 +6,7 @@ import com.endurain.endurain.watchlink.HandoffFileStore
 import com.endurain.endurain.watchlink.WatchProtocol
 import com.google.android.gms.common.api.ApiException
 import com.google.android.gms.tasks.Tasks
+import com.google.android.gms.wearable.Asset
 import com.google.android.gms.wearable.CapabilityClient
 import com.google.android.gms.wearable.DataClient
 import com.google.android.gms.wearable.DataItem
@@ -19,11 +20,11 @@ import java.util.concurrent.TimeoutException
 /**
  * [WatchLink] over the Wearable Data Layer.
  *
- * The watch publishes each session as a data item with the envelope as an
- * asset. Data items are stored by Google Play Services and synced whenever
- * the devices connect, so a workout finished out of range still arrives, and
- * an item stays available until the watch deletes it after the phone's
- * acknowledgement.
+ * The watch publishes each session as a data item with the envelope or binary
+ * `.fit` payload as an asset. Data items are stored by Google Play Services
+ * and synced whenever the devices connect, so a workout finished out of range
+ * still arrives, and an item stays available until the watch deletes it after
+ * the phone's acknowledgement.
  */
 class DataLayerWatchLink(private val context: Context) : WatchLink {
     private val dataClient by lazy { Wearable.getDataClient(context) }
@@ -82,15 +83,63 @@ class DataLayerWatchLink(private val context: Context) : WatchLink {
         await(dataClient.putDataItem(request.asPutDataRequest().setUrgent()))
     }
 
+    override fun pullPendingFitHandoffs(fitInbox: WatchFitInbox) {
+        val acknowledged =
+            items(WatchFitProtocol.FIT_ACK_PATH_PREFIX)
+                .mapNotNull { WatchProtocol.sessionIdFromFitAckPath(it.uri.path) }
+                .toSet()
+        for (item in items(WatchFitProtocol.FIT_HANDOFF_PATH_PREFIX)) {
+            val sessionId =
+                WatchProtocol.sessionIdFromPath(item.uri.path, WatchFitProtocol.FIT_HANDOFF_PATH_PREFIX)
+            if (sessionId == null || sessionId in acknowledged || fitInbox.has(sessionId)) {
+                continue
+            }
+            storeFitHandoff(context, item, fitInbox)
+        }
+    }
+
+    override fun acknowledgeFit(sessionId: String) {
+        val request =
+            PutDataMapRequest.create(WatchProtocol.fitAckPath(sessionId)).apply {
+                dataMap.putString(WatchProtocol.KEY_FIT_SESSION_ID, sessionId)
+                dataMap.putString(WatchProtocol.KEY_SESSION_ID, sessionId)
+                dataMap.putInt(WatchProtocol.KEY_VERSION, WatchProtocol.PAYLOAD_VERSION)
+            }
+        await(dataClient.putDataItem(request.asPutDataRequest().setUrgent()))
+    }
+
     override fun publishSettings(settings: WatchSettings) {
         val request =
             PutDataMapRequest.create(WatchProtocol.SETTINGS_PATH).apply {
                 dataMap.putInt(WatchProtocol.KEY_VERSION, WatchProtocol.PAYLOAD_VERSION)
                 dataMap.putBoolean(WatchProtocol.KEY_AUTO_PAUSE_ENABLED, settings.autoPauseEnabled)
                 dataMap.putInt(WatchProtocol.KEY_AUTO_PAUSE_DELAY_SECONDS, settings.autoPauseDelaySeconds)
+                settings.maxHr?.let { dataMap.putInt(WatchProtocol.KEY_MAX_HR, it) }
+                settings.restingHr?.let { dataMap.putInt(WatchProtocol.KEY_RESTING_HR, it) }
+                settings.directUploadUrl?.takeIf { it.isNotBlank() }?.let {
+                    dataMap.putString(WatchProtocol.KEY_DIRECT_UPLOAD_URL, it)
+                }
+                settings.directUploadApiKey?.takeIf { it.isNotBlank() }?.let {
+                    dataMap.putString(WatchProtocol.KEY_DIRECT_UPLOAD_API_KEY, it)
+                }
             }
         // An unchanged item is not synced again, so publishing at every launch is cheap.
         await(dataClient.putDataItem(request.asPutDataRequest().setUrgent()))
+    }
+
+    override fun pushRoute(routeId: String, routeJson: ByteArray) {
+        val request =
+            PutDataMapRequest.create(WatchProtocol.routePath(routeId)).apply {
+                dataMap.putInt(WatchProtocol.KEY_VERSION, WatchProtocol.PAYLOAD_VERSION)
+                dataMap.putString(WatchFitProtocol.KEY_ROUTE_ID, routeId)
+                dataMap.putAsset(WatchProtocol.ROUTE_ASSET_KEY, Asset.createFromBytes(routeJson))
+            }
+        await(dataClient.putDataItem(request.asPutDataRequest().setUrgent()))
+    }
+
+    override fun deleteRoute(routeId: String) {
+        val uri = WatchProtocol.dataLayerUri(WatchProtocol.routePath(routeId))
+        await(dataClient.deleteDataItems(uri))
     }
 
     override fun startObserving(onLinkStatusChanged: (String) -> Unit) {
@@ -146,6 +195,58 @@ class DataLayerWatchLink(private val context: Context) : WatchLink {
                 true
             } catch (error: Exception) {
                 Log.w(TAG, "Could not store a session from the watch", error)
+                false
+            }
+        }
+
+        /**
+         * Downloads the binary `.fit` asset and summary metadata of a handoff
+         * [item] into [fitInbox]. Returns false when the item carries no usable
+         * FIT session.
+         */
+        fun storeFitHandoff(context: Context, item: DataItem, fitInbox: WatchFitInbox): Boolean {
+            val pathSessionId =
+                WatchProtocol.sessionIdFromPath(item.uri.path, WatchFitProtocol.FIT_HANDOFF_PATH_PREFIX)
+                    ?: return false
+            val dataMap = DataMapItem.fromDataItem(item).dataMap
+            val version = if (dataMap.containsKey(WatchProtocol.KEY_VERSION)) dataMap.getInt(WatchProtocol.KEY_VERSION) else null
+            if (!WatchProtocol.isSupportedVersion(version)) {
+                Log.w(TAG, "Ignoring a FIT session with unsupported version $version")
+                return false
+            }
+            val asset = dataMap.getAsset(WatchProtocol.FIT_ASSET_KEY) ?: return false
+            val sessionId =
+                dataMap.getString(WatchProtocol.KEY_FIT_SESSION_ID)?.takeIf { it.isNotEmpty() }
+                    ?: pathSessionId
+            val startedAt =
+                dataMap.getString(WatchProtocol.KEY_STARTED_AT)?.takeIf { it.isNotEmpty() }
+                    ?: return false
+            val endedAt =
+                dataMap.getString(WatchProtocol.KEY_ENDED_AT)?.takeIf { it.isNotEmpty() }
+                    ?: startedAt
+            val metadata =
+                WatchFitMetadata(
+                    sessionId = sessionId,
+                    activityType =
+                        dataMap.getString(WatchProtocol.KEY_ACTIVITY_TYPE)?.takeIf { it.isNotEmpty() }
+                            ?: "other",
+                    startedAt = startedAt,
+                    endedAt = endedAt,
+                    elapsedSeconds = dataMap.getInt(WatchProtocol.KEY_ELAPSED_SECONDS, 0),
+                    distanceMeters = dataMap.getDouble(WatchProtocol.KEY_DISTANCE_METERS, 0.0),
+                    pointCount = dataMap.getInt(WatchProtocol.KEY_POINT_COUNT, 0),
+                )
+            return try {
+                val response = await(Wearable.getDataClient(context).getFdForAsset(asset))
+                val bytes = response.inputStream.use { WatchProtocol.readCapped(it) }
+                if (bytes == null || bytes.isEmpty()) {
+                    Log.w(TAG, "Dropping an empty or oversize FIT session")
+                    return false
+                }
+                fitInbox.save(metadata, bytes)
+                true
+            } catch (error: Exception) {
+                Log.w(TAG, "Could not store a FIT session from the watch", error)
                 false
             }
         }

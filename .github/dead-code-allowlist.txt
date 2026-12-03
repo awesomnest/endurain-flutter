@@ -22,13 +22,15 @@ lib/features/health/services/health_background_sync_adapter.dart:HealthBackgroun
 # --- Dart entry point native code starts by name on a headless engine (HealthBackgroundSyncRunner.kt, HealthBackgroundSync.swift) ---
 lib/main.dart:healthBackgroundSyncMain
 
-# --- Enum values decoded by name from native (WatchLinkStatus.fromJson / WatchSource.tryFromJson) ---
-lib/features/watch/models/watch_link_status.dart:WatchLinkStatus.unavailable
-lib/features/watch/models/watch_link_status.dart:WatchLinkStatus.unpaired
-lib/features/watch/models/watch_link_status.dart:WatchLinkStatus.appNotInstalled
-lib/features/watch/models/watch_link_status.dart:WatchLinkStatus.disconnected
+# --- Enum values decoded by name from native (WatchSource.tryFromJson) ---
 lib/features/watch/models/watch_session_handoff.dart:WatchSource.appleWatch
-lib/features/watch/models/watch_session_handoff.dart:WatchSource.wearOs
+
+# --- Analytics API wire enum values & DTO fields matching /api/v1/analytics/* ---
+lib/features/analytics/models/analytics_extended_models.dart:SegmentRematchResult.segmentId
+lib/features/analytics/models/analytics_models.dart:AnalyticsSportFilter.run
+lib/features/analytics/models/analytics_models.dart:AnalyticsSportFilter.swim
+lib/features/analytics/models/analytics_models.dart:AnalyticsSportFilter.walk
+lib/features/analytics/models/analytics_models.dart:AnalyticsSportFilter.other
 
 # --- Parsed model of the exported diagnostics report schema (rawText is what is shown/shared) ---
 lib/core/diagnostics/diagnostics_report.dart:DiagnosticsReport.app

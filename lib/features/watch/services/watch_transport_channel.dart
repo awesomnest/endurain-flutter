@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:endurain/features/watch/models/watch_fit_handoff.dart';
 import 'package:endurain/features/watch/models/watch_link_status.dart';
 import 'package:endurain/features/watch/models/watch_session_handoff.dart';
 import 'package:endurain/features/watch/models/watch_settings.dart';
@@ -29,13 +30,24 @@ class WatchTransportChannelContract {
   static const String linkStatus = 'linkStatus';
   static const String drainHandoffs = 'drainHandoffs';
   static const String acknowledgeHandoff = 'acknowledgeHandoff';
+  static const String drainFitHandoffs = 'drainFitHandoffs';
+  static const String acknowledgeFitHandoff = 'acknowledgeFitHandoff';
   static const String publishSettings = 'publishSettings';
+  static const String pushRoute = 'pushRoute';
+  static const String deleteRoute = 'deleteRoute';
 
   // Method argument keys.
   static const String argVersion = 'version';
   static const String argSessionId = 'sessionId';
   static const String argAutoPauseEnabled = 'autoPauseEnabled';
   static const String argAutoPauseDelaySeconds = 'autoPauseDelaySeconds';
+  static const String argMaxHr = 'maxHr';
+  static const String argRestingHr = 'restingHr';
+  static const String argDirectUploadUrl = 'directUploadUrl';
+  static const String argDirectUploadApiKey = 'directUploadApiKey';
+  static const String argRouteId = 'id';
+  static const String argRouteName = 'name';
+  static const String argPointsJson = 'pointsJson';
 
   // Event payload keys.
   static const String eventType = 'type';
@@ -155,8 +167,26 @@ class MethodChannelWatchTransport implements WatchTransportAdapter {
   }
 
   @override
+  Future<WatchLinkStatus> linkStatus() async {
+    try {
+      final result = await _methodChannel.invokeMethod<String>(
+        WatchTransportChannelContract.linkStatus,
+        {
+          WatchTransportChannelContract.argVersion:
+              WatchTransportChannelContract.payloadVersion,
+        },
+      );
+      return WatchLinkStatus.fromJson(result);
+    } on MissingPluginException {
+      return WatchLinkStatus.unsupported;
+    }
+  }
+
+  @override
   Future<List<WatchSessionHandoff>> drainPendingHandoffs() async {
-    final result = await _invokeDrain();
+    final result = await _invokeDrain(
+      WatchTransportChannelContract.drainHandoffs,
+    );
     if (result == null) {
       return const <WatchSessionHandoff>[];
     }
@@ -177,16 +207,36 @@ class MethodChannelWatchTransport implements WatchTransportAdapter {
     return handoffs;
   }
 
+  @override
+  Future<List<WatchFitHandoff>> drainPendingFitHandoffs() async {
+    final result = await _invokeDrain(
+      WatchTransportChannelContract.drainFitHandoffs,
+    );
+    if (result == null) {
+      return const <WatchFitHandoff>[];
+    }
+
+    final handoffs = <WatchFitHandoff>[];
+    for (final entry in result) {
+      if (entry is! Map) {
+        continue;
+      }
+      try {
+        handoffs.add(WatchFitHandoff.fromChannelMap(entry));
+      } on FormatException {
+        continue;
+      }
+    }
+    return handoffs;
+  }
+
   /// Returns `null` when the native transport is absent or returned nothing.
-  Future<List<Object?>?> _invokeDrain() async {
+  Future<List<Object?>?> _invokeDrain(String method) async {
     try {
-      return await _methodChannel.invokeMethod<List<Object?>>(
-        WatchTransportChannelContract.drainHandoffs,
-        {
-          WatchTransportChannelContract.argVersion:
-              WatchTransportChannelContract.payloadVersion,
-        },
-      );
+      return await _methodChannel.invokeMethod<List<Object?>>(method, {
+        WatchTransportChannelContract.argVersion:
+            WatchTransportChannelContract.payloadVersion,
+      });
     } on MissingPluginException {
       return null;
     }
@@ -197,6 +247,22 @@ class MethodChannelWatchTransport implements WatchTransportAdapter {
     try {
       await _methodChannel.invokeMethod<void>(
         WatchTransportChannelContract.acknowledgeHandoff,
+        {
+          WatchTransportChannelContract.argVersion:
+              WatchTransportChannelContract.payloadVersion,
+          WatchTransportChannelContract.argSessionId: sessionId,
+        },
+      );
+    } on MissingPluginException {
+      return;
+    }
+  }
+
+  @override
+  Future<void> acknowledgeFitHandoff(String sessionId) async {
+    try {
+      await _methodChannel.invokeMethod<void>(
+        WatchTransportChannelContract.acknowledgeFitHandoff,
         {
           WatchTransportChannelContract.argVersion:
               WatchTransportChannelContract.payloadVersion,
@@ -220,6 +286,54 @@ class MethodChannelWatchTransport implements WatchTransportAdapter {
               settings.autoPauseEnabled,
           WatchTransportChannelContract.argAutoPauseDelaySeconds:
               settings.autoPauseDelaySeconds,
+          if (settings.maxHr != null)
+            WatchTransportChannelContract.argMaxHr: settings.maxHr,
+          if (settings.restingHr != null)
+            WatchTransportChannelContract.argRestingHr: settings.restingHr,
+          if (settings.directUploadUrl != null)
+            WatchTransportChannelContract.argDirectUploadUrl:
+                settings.directUploadUrl,
+          if (settings.directUploadApiKey != null)
+            WatchTransportChannelContract.argDirectUploadApiKey:
+                settings.directUploadApiKey,
+        },
+      );
+    } on MissingPluginException {
+      return;
+    }
+  }
+
+  @override
+  Future<void> pushRoute({
+    required String id,
+    required String name,
+    required String pointsJson,
+  }) async {
+    try {
+      await _methodChannel.invokeMethod<void>(
+        WatchTransportChannelContract.pushRoute,
+        {
+          WatchTransportChannelContract.argVersion:
+              WatchTransportChannelContract.payloadVersion,
+          WatchTransportChannelContract.argRouteId: id,
+          WatchTransportChannelContract.argRouteName: name,
+          WatchTransportChannelContract.argPointsJson: pointsJson,
+        },
+      );
+    } on MissingPluginException {
+      return;
+    }
+  }
+
+  @override
+  Future<void> deleteRoute(String id) async {
+    try {
+      await _methodChannel.invokeMethod<void>(
+        WatchTransportChannelContract.deleteRoute,
+        {
+          WatchTransportChannelContract.argVersion:
+              WatchTransportChannelContract.payloadVersion,
+          WatchTransportChannelContract.argRouteId: id,
         },
       );
     } on MissingPluginException {

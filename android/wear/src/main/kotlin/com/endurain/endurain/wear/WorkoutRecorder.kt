@@ -4,6 +4,7 @@ import android.content.Context
 import android.util.Log
 import com.endurain.endurain.watchlink.WatchActivityType
 import com.endurain.endurain.watchlink.WatchRecordingStore
+import com.endurain.endurain.watchlink.WatchSport
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -16,16 +17,9 @@ import kotlinx.coroutines.launch
 import java.io.File
 
 /**
- * Records one outdoor workout through an [ExerciseGateway] (Health Services)
- * and hands it to the phone.
- *
- * Health Services owns the exercise (GPS, heart rate, distance) and keeps it
- * running even if this process dies; [ExerciseService] keeps the process in
- * the foreground meanwhile. GPS fixes are written to a durable
- * [WatchRecordingStore] as they arrive (off the main thread, through a
- * [RecordingWriter]), so a crash costs at most a few
- * seconds of track. On finish the session is turned into a handoff envelope
- * and queued in the [HandoffSink] (the [PhoneLink] outbox).
+ * Records one outdoor or indoor workout through an [ExerciseGateway] (Health
+ * Services) + optional external BLE sensors, tracks manual laps and breadcrumb
+ * routes, and hands the finished `.fit` workout to the phone or Wi-Fi uploader.
  */
 class WorkoutRecorder(
     private val gateway: ExerciseGateway,
@@ -34,18 +28,23 @@ class WorkoutRecorder(
     lastWorkout: LastWorkoutSink,
     private val platform: WorkoutPlatform,
     private val countdownSetting: CountdownSetting,
-    phoneSettings: WatchSettingsStore,
+    private val phoneSettings: WatchSettingsStore,
     private val scope: CoroutineScope,
     restoreBackoffMillis: List<Long> = RESTORE_BACKOFF_MILLIS,
     ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
     endTimeoutMillis: Long = END_TIMEOUT_MILLIS,
     countdownTickMillis: Long = CountdownController.TICK_MILLIS,
+    fitHandoffs: FitHandoffSink? = null,
+    private val bleSensors: BleSensorSource? = null,
+    routeProvider: () -> WatchRoute? = { null },
 ) {
     constructor(
         context: Context,
         phoneLink: PhoneLink,
         lastWorkout: LastWorkoutSink,
         phoneSettings: WatchSettingsStore,
+        bleSensors: BleSensorSource? = null,
+        routeProvider: () -> WatchRoute? = { null },
     ) : this(
         gateway = HealthServicesExerciseGateway(context),
         store = WatchRecordingStore(File(context.applicationContext.noBackupFilesDir, "watch_recording")),
@@ -55,6 +54,9 @@ class WorkoutRecorder(
         countdownSetting = StartCountdownSettings(context),
         phoneSettings = phoneSettings,
         scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate),
+        fitHandoffs = phoneLink,
+        bleSensors = bleSensors,
+        routeProvider = routeProvider,
     )
 
     private val session = WorkoutSession(platform, RecordingWriter(store, scope, ioDispatcher))
@@ -96,9 +98,10 @@ class WorkoutRecorder(
         WorkoutFinisher(
             session = session,
             gateway = gateway,
-            handoff = WorkoutHandoff(store, handoffs, lastWorkout),
+            handoff = WorkoutHandoff(store, handoffs, lastWorkout, fitHandoffs),
             platform = platform,
             subscription = subscription,
+            bleSensors = bleSensors,
             scope = scope,
             endTimeoutMillis = endTimeoutMillis,
         )
@@ -112,6 +115,8 @@ class WorkoutRecorder(
             subscription = subscription,
             countdownSeconds = countdownSeconds,
             phoneSettings = phoneSettings,
+            bleSensors = bleSensors,
+            routeProvider = routeProvider,
             scope = scope,
             countdownTickMillis = countdownTickMillis,
         )
@@ -127,19 +132,44 @@ class WorkoutRecorder(
             backoffMillis = restoreBackoffMillis,
         )
 
-    fun start(type: WatchActivityType) {
+    private var bleJob: kotlinx.coroutines.Job? = null
+
+    private fun startBleObservation() {
+        val sensors = bleSensors ?: return
+        applyBleState(sensors.state.value)
+        if (bleJob?.isActive == true) return
+        bleJob =
+            scope.launch {
+                sensors.state.collect { ble ->
+                    applyBleState(ble)
+                }
+            }
+    }
+
+    private fun stopBleObservation() {
+        bleJob?.cancel()
+        bleJob = null
+    }
+
+    fun start(type: WatchActivityType) = start(WatchSport.fromActivityType(type))
+
+    fun start(sport: WatchSport) {
         if (mutableState.value.phase != WorkoutPhase.Idle) return
         // A saved recording whose restore failed is still on disk; a new
         // workout would overwrite it. Dismissing the error retries the restore.
         if (restorer.failed) return
-        starter.start(type)
+        startBleObservation()
+        starter.start(sport)
     }
 
     /** Starts the workout that [start] held back until the user agreed to end the other app's. */
     fun confirmTakeover() = starter.confirmTakeover()
 
     /** Backs out of starting while another app's workout runs. */
-    fun cancelTakeover() = starter.cancelTakeover()
+    fun cancelTakeover() {
+        stopBleObservation()
+        starter.cancelTakeover()
+    }
 
     /** Whether a workout is saved on disk (recording, or waiting to be finished). */
     fun hasSavedRecording(): Boolean = store.hasRecording()
@@ -155,7 +185,10 @@ class WorkoutRecorder(
     fun skipCountdown() = starter.skipCountdown()
 
     /** Stops the countdown without recording anything. */
-    fun cancelCountdown() = starter.cancelCountdown()
+    fun cancelCountdown() {
+        stopBleObservation()
+        starter.cancelCountdown()
+    }
 
     /** Set from the user's resume until the exercise runs again, so that resume does not vibrate as an automatic one. */
     private var resumeRequested = false
@@ -169,10 +202,35 @@ class WorkoutRecorder(
         scope.launchLogged("resume the exercise") { gateway.resume() }
     }
 
-    fun end() = finisher.end()
+    /** Records a manual lap split and signals Health Services. */
+    fun markLap() {
+        val current = session.recording ?: return
+        if (mutableState.value.phase !is WorkoutPhase.Active) return
+        val now = platform.nowMillis()
+        val elapsed = session.activeDurationMillis ?: current.elapsedMillis(now)
+        session.laps.markLap(
+            nowMillis = now,
+            activeElapsedMillis = elapsed,
+            totalDistanceMeters = mutableState.value.distanceMeters,
+        )
+        mutableState.update {
+            it.copy(
+                lapCount = session.laps.count,
+                lastLapDurationMillis = session.laps.lastLapDurationMillis,
+            )
+        }
+        platform.vibrateTick()
+        scope.launchLogged("mark a lap") { gateway.markLap() }
+    }
+
+    fun end() {
+        stopBleObservation()
+        finisher.end()
+    }
 
     fun dismissSummary() {
         if (mutableState.value.phase is WorkoutPhase.Finished) {
+            stopBleObservation()
             mutableState.update { WorkoutUiState() }
         }
     }
@@ -189,15 +247,40 @@ class WorkoutRecorder(
      */
     fun restoreUnfinishedRecording() = restorer.restore()
 
-    // MARK: - Exercise updates
+    // MARK: - BLE & Exercise updates
+
+    private fun applyBleState(ble: BleSensorUiState) {
+        val externalHr = if (ble.isHeartRateConnected) ble.reading.heartRateBpm else null
+        val cadence = ble.reading.cadenceRpm
+        val power = ble.reading.powerWatts
+        if (externalHr != null) {
+            val at = ble.reading.heartRateAtMillis ?: platform.nowMillis()
+            session.track.noteHeartRate(externalHr, at)
+        }
+        mutableState.update { current ->
+            val effectiveHr = externalHr ?: current.heartRateBpm
+            current.copy(
+                heartRateBpm = effectiveHr,
+                hrZone = computeHrZone(effectiveHr),
+                cadenceRpm = cadence,
+                powerWatts = power,
+                externalHrConnected = ble.isHeartRateConnected,
+            )
+        }
+    }
 
     /** Applies a Health Services update; runs on the main thread, writes go through the session's writer. */
     private fun handle(snapshot: ExerciseSnapshot) {
         val current = session.recording ?: return
+        val ble = bleSensors?.state?.value
+        if (ble != null) applyBleState(ble)
+        val externalHrActive = ble?.isHeartRateConnected == true && ble.reading.heartRateBpm != null
 
-        snapshot.heartRateBpm?.let { bpm ->
-            snapshot.heartRateAtMillis?.let { session.track.noteHeartRate(bpm, it) }
-            mutableState.update { it.copy(heartRateBpm = bpm) }
+        if (!externalHrActive) {
+            snapshot.heartRateBpm?.let { bpm ->
+                snapshot.heartRateAtMillis?.let { session.track.noteHeartRate(bpm, it) }
+                mutableState.update { it.copy(heartRateBpm = bpm, hrZone = computeHrZone(bpm)) }
+            }
         }
         snapshot.distanceTotalMeters?.let { total ->
             mutableState.update { it.copy(distanceMeters = total) }
@@ -207,11 +290,40 @@ class WorkoutRecorder(
         }
         snapshot.activeDurationMillis?.let { session.activeDurationMillis = it }
 
+        val now = platform.nowMillis()
         if (!current.isPaused && snapshot.state == GatewayExerciseState.ACTIVE) {
-            if (session.track.add(snapshot.locations, current)) session.flushPoints()
+            val ui = mutableState.value
+            val addedGps =
+                if (snapshot.locations.isNotEmpty() && current.sport.requiresGps) {
+                    val flushNeeded =
+                        session.track.add(
+                            fixes = snapshot.locations,
+                            recording = current,
+                            cadenceRpm = ui.cadenceRpm,
+                            powerWatts = ui.powerWatts,
+                            speedMetersPerSecond = ui.speedMetersPerSecond,
+                            distanceMeters = ui.distanceMeters,
+                            onFitSample = session.laps::recordSample,
+                        )
+                    if (flushNeeded) session.flushPoints()
+                    true
+                } else {
+                    false
+                }
+            if (!addedGps) {
+                session.track.recordPeriodicSample(
+                    timestampMillis = now,
+                    heartRateBpm = ui.heartRateBpm,
+                    cadenceRpm = ui.cadenceRpm,
+                    powerWatts = ui.powerWatts,
+                    speedMetersPerSecond = ui.speedMetersPerSecond,
+                    distanceMeters = ui.distanceMeters,
+                    onFitSample = session.laps::recordSample,
+                )
+            }
+            updateBreadcrumb(snapshot.locations.lastOrNull())
         }
 
-        val now = platform.nowMillis()
         val pausing = snapshot.state == GatewayExerciseState.PAUSED || snapshot.state == GatewayExerciseState.AUTO_PAUSED
         when {
             snapshot.state == GatewayExerciseState.ENDED -> scope.launch { finisher.finish() }
@@ -236,6 +348,20 @@ class WorkoutRecorder(
             else -> session.updateServiceMetrics()
         }
     }
+
+    private fun updateBreadcrumb(fix: GatewayLocation?) {
+        val route = session.activeRoute ?: return
+        if (fix == null) return
+        val status = BreadcrumbMath.evaluate(route, fix.latitude, fix.longitude) ?: return
+        if (status.isOffRoute && !session.wasOffRoute) {
+            platform.vibrateAutoPause()
+        }
+        session.wasOffRoute = status.isOffRoute
+        mutableState.update { it.copy(breadcrumbStatus = status) }
+    }
+
+    private fun computeHrZone(bpm: Int?): HrZone? =
+        HrZoneCalculator.zoneFor(bpm, maxHr = phoneSettings.maxHr(), restingHr = phoneSettings.restingHr())
 
     companion object {
         /** How long to wait for Health Services to report the end before finishing anyway. */

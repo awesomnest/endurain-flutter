@@ -217,5 +217,126 @@ void main() {
       expect(events, isEmpty);
       expect(done, isTrue);
     });
+
+    test('reads watch linkStatus and absorbs MissingPluginException', () async {
+      final absent = MethodChannelWatchTransport();
+      expect((await absent.linkStatus()).name, 'unsupported');
+
+      messenger.setMockMethodCallHandler(
+        methodChannel,
+        (call) async => 'connected',
+      );
+      expect((await absent.linkStatus()).name, 'connected');
+    });
+
+    test('drains binary FIT handoffs and skips malformed entries', () async {
+      final fitBytes = Uint8List.fromList(<int>[0x0E, 0x10, 0x2E, 0x46]);
+      messenger.setMockMethodCallHandler(methodChannel, (call) async {
+        if (call.method == WatchTransportChannelContract.drainFitHandoffs) {
+          return <Object?>[
+            {
+              'session_id': 'fit-indoor-1',
+              'activity_type': 'run',
+              'started_at': '2026-06-03T09:00:00.000Z',
+              'ended_at': '2026-06-03T09:30:00.000Z',
+              'elapsed_seconds': 1800,
+              'distance_meters': 4500.0,
+              'point_count': 0,
+              'fit_bytes': fitBytes,
+            },
+            {'session_id': 'missing-bytes'},
+          ];
+        }
+        return null;
+      });
+
+      final handoffs = await MethodChannelWatchTransport()
+          .drainPendingFitHandoffs();
+
+      expect(handoffs, hasLength(1));
+      expect(handoffs.single.sessionId, 'fit-indoor-1');
+      expect(handoffs.single.pointCount, 0);
+      expect(handoffs.single.fitBytes, fitBytes);
+    });
+
+    test('acknowledges binary FIT handoffs', () async {
+      final calls = <MethodCall>[];
+      messenger.setMockMethodCallHandler(methodChannel, (call) async {
+        calls.add(call);
+        return null;
+      });
+
+      await MethodChannelWatchTransport().acknowledgeFitHandoff('fit-1');
+
+      expect(
+        calls.single.method,
+        WatchTransportChannelContract.acknowledgeFitHandoff,
+      );
+      final args = calls.single.arguments as Map<Object?, Object?>;
+      expect(args[WatchTransportChannelContract.argSessionId], 'fit-1');
+    });
+
+    test('publishes extended HR zone and direct upload settings', () async {
+      final calls = <MethodCall>[];
+      messenger.setMockMethodCallHandler(methodChannel, (call) async {
+        calls.add(call);
+        return null;
+      });
+
+      await MethodChannelWatchTransport().publishSettings(
+        const WatchSettings(
+          autoPauseEnabled: true,
+          autoPauseDelaySeconds: 10,
+          maxHr: 192,
+          restingHr: 52,
+          directUploadUrl: 'http://192.168.1.50:8080',
+          directUploadApiKey: 'key-123',
+        ),
+      );
+
+      final args = calls.single.arguments as Map<Object?, Object?>;
+      expect(args[WatchTransportChannelContract.argMaxHr], 192);
+      expect(args[WatchTransportChannelContract.argRestingHr], 52);
+      expect(
+        args[WatchTransportChannelContract.argDirectUploadUrl],
+        'http://192.168.1.50:8080',
+      );
+      expect(
+        args[WatchTransportChannelContract.argDirectUploadApiKey],
+        'key-123',
+      );
+    });
+
+    test('pushes and deletes breadcrumb routes', () async {
+      final calls = <MethodCall>[];
+      messenger.setMockMethodCallHandler(methodChannel, (call) async {
+        calls.add(call);
+        return null;
+      });
+
+      final transport = MethodChannelWatchTransport();
+      await transport.pushRoute(
+        id: 'route-1',
+        name: 'River Loop',
+        pointsJson: '[[41.1,-8.6],[41.2,-8.5]]',
+      );
+      await transport.deleteRoute('route-1');
+
+      expect(calls, hasLength(2));
+      expect(calls[0].method, WatchTransportChannelContract.pushRoute);
+      final pushArgs = calls[0].arguments as Map<Object?, Object?>;
+      expect(pushArgs[WatchTransportChannelContract.argRouteId], 'route-1');
+      expect(
+        pushArgs[WatchTransportChannelContract.argRouteName],
+        'River Loop',
+      );
+      expect(
+        pushArgs[WatchTransportChannelContract.argPointsJson],
+        '[[41.1,-8.6],[41.2,-8.5]]',
+      );
+      expect(calls[1].method, WatchTransportChannelContract.deleteRoute);
+      final deleteArgs = calls[1].arguments as Map<Object?, Object?>;
+      expect(deleteArgs[WatchTransportChannelContract.argRouteId], 'route-1');
+    });
   });
 }

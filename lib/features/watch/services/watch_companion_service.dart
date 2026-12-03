@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:endurain/core/diagnostics/diagnostics_service.dart';
 import 'package:endurain/core/utils/serial_task_queue.dart';
 import 'package:endurain/core/utils/single_flight.dart';
+import 'package:endurain/features/watch/models/watch_fit_handoff.dart';
 import 'package:endurain/features/watch/models/watch_session_handoff.dart';
 import 'package:endurain/features/watch/models/watch_settings.dart';
 import 'package:endurain/features/watch/models/watch_transport_event.dart';
@@ -93,8 +94,9 @@ class WatchCompanionService {
       );
   bool _disposed = false;
 
-  /// Drains every pending handoff, persisting each finished watch session as a
-  /// local activity and acknowledging the ones that reached a terminal state.
+  /// Drains every pending JSON and binary `.fit` handoff, persisting each
+  /// finished watch session as a local activity and acknowledging the ones
+  /// that reached a terminal state.
   ///
   /// Never throws: transport failures are reported as a breadcrumb and the
   /// handoffs stay queued for the next pass.
@@ -103,9 +105,9 @@ class WatchCompanionService {
   /// more pass once it finishes; the returned summary covers both passes.
   Future<WatchSyncSummary> syncPendingSessions() => _syncFlight.run();
 
-  /// Acknowledges every pending handoff without storing it, so neither the
-  /// phone nor the watch keeps those sessions. Used when the user deletes the
-  /// local data at sign-out.
+  /// Acknowledges every pending JSON and binary `.fit` handoff without storing
+  /// it, so neither the phone nor the watch keeps those sessions. Used when
+  /// the user deletes the local data at sign-out.
   ///
   /// Runs after a sync pass in progress, so whatever that pass stored is
   /// already in the local activities the caller deletes next. A watch out of
@@ -119,6 +121,10 @@ class WatchCompanionService {
       for (final handoff in handoffs) {
         await _transport.acknowledgeHandoff(handoff.sessionId);
       }
+      final fitHandoffs = await _transport.drainPendingFitHandoffs();
+      for (final handoff in fitHandoffs) {
+        await _transport.acknowledgeFitHandoff(handoff.sessionId);
+      }
     });
   }
 
@@ -128,64 +134,52 @@ class WatchCompanionService {
     }
 
     final handoffs = await _drainHandoffs();
+    final fitHandoffs = await _drainFitHandoffs();
+    final pendingCount = (handoffs?.length ?? 0) + (fitHandoffs?.length ?? 0);
     // Nothing pending (which includes every build and platform without a
     // watch transport): stay silent so each app resume does not add empty
     // breadcrumbs to diagnostics and crash reports.
-    if (handoffs == null || handoffs.isEmpty) {
+    if (pendingCount == 0) {
       return const WatchSyncSummary();
     }
     _diagnostics.recordBreadcrumbSync(
       DiagnosticsEvents.watchSyncStarted,
-      details: {'pending': handoffs.length},
+      details: {'pending': pendingCount},
     );
 
-    var ingested = 0;
-    var duplicates = 0;
-    var skipped = 0;
-    var deferred = 0;
-    var failed = 0;
-    for (final handoff in handoffs) {
-      final result = await _ingestionService.ingest(handoff);
-      switch (result.outcome) {
-        case WatchIngestionOutcome.ingested:
-          ingested++;
-        case WatchIngestionOutcome.duplicate:
-          duplicates++;
-        case WatchIngestionOutcome.empty:
-          skipped++;
-        case WatchIngestionOutcome.incomplete:
-        case WatchIngestionOutcome.unreadable:
-        case WatchIngestionOutcome.noRoute:
-          deferred++;
-        case WatchIngestionOutcome.failed:
-          failed++;
+    final counts = _SyncCounts();
+    if (handoffs != null) {
+      for (final handoff in handoffs) {
+        final result = await _ingestionService.ingest(handoff);
+        counts.record(result.outcome);
+        if (result.isAcknowledgeable) {
+          await _acknowledgeQuietly(
+            () => _transport.acknowledgeHandoff(handoff.sessionId),
+          );
+        }
       }
-      if (result.isAcknowledgeable) {
-        // A failed acknowledgement is harmless: the handoff is re-delivered and
-        // the deterministic id makes the next ingestion a duplicate.
-        try {
-          await _transport.acknowledgeHandoff(handoff.sessionId);
-        } catch (_) {
-          // Intentionally ignored; the session is already stored locally.
+    }
+    if (fitHandoffs != null) {
+      for (final fitHandoff in fitHandoffs) {
+        final result = await _ingestionService.ingestFit(fitHandoff);
+        counts.record(result.outcome);
+        if (result.isAcknowledgeable) {
+          await _acknowledgeQuietly(
+            () => _transport.acknowledgeFitHandoff(fitHandoff.sessionId),
+          );
         }
       }
     }
 
-    final summary = WatchSyncSummary(
-      ingested: ingested,
-      duplicates: duplicates,
-      skipped: skipped,
-      deferred: deferred,
-      failed: failed,
-    );
+    final summary = counts.toSummary();
     _diagnostics.recordBreadcrumbSync(
       DiagnosticsEvents.watchSyncFinished,
       details: {
-        'ingested': ingested,
-        'duplicates': duplicates,
-        'skipped': skipped,
-        'deferred': deferred,
-        'failed': failed,
+        'ingested': summary.ingested,
+        'duplicates': summary.duplicates,
+        'skipped': summary.skipped,
+        'deferred': summary.deferred,
+        'failed': summary.failed,
       },
     );
 
@@ -203,9 +197,9 @@ class WatchCompanionService {
     return summary;
   }
 
-  /// Sends the settings the watch apps follow (auto-pause) to the paired
-  /// watch. Called at launch and after the user changes them; the watch keeps
-  /// the latest value, so a watch out of range catches up when it reconnects.
+  /// Sends the settings the watch apps follow to the paired watch. Called at
+  /// launch and after the user changes them; the watch keeps the latest value,
+  /// so a watch out of range catches up when it reconnects.
   ///
   /// Never throws: a failure is recorded as a breadcrumb and the next call
   /// sends the settings again.
@@ -223,11 +217,31 @@ class WatchCompanionService {
     }
   }
 
+  /// A failed acknowledgement is harmless: the handoff is re-delivered and
+  /// the deterministic id makes the next ingestion a duplicate.
+  Future<void> _acknowledgeQuietly(Future<void> Function() acknowledge) async {
+    try {
+      await acknowledge();
+    } catch (_) {
+      // Intentionally ignored; the session is already stored locally.
+    }
+  }
+
   /// Returns `null` when the transport could not be read, so the caller can
   /// leave every handoff queued for the next pass.
   Future<List<WatchSessionHandoff>?> _drainHandoffs() async {
     try {
       return await _transport.drainPendingHandoffs();
+    } catch (error) {
+      _recordFailure(error);
+      return null;
+    }
+  }
+
+  /// Returns `null` when the FIT transport could not be read.
+  Future<List<WatchFitHandoff>?> _drainFitHandoffs() async {
+    try {
+      return await _transport.drainPendingFitHandoffs();
     } catch (error) {
       _recordFailure(error);
       return null;
@@ -263,4 +277,37 @@ class WatchCompanionService {
     _eventSubscription = null;
     await _transport.dispose();
   }
+}
+
+class _SyncCounts {
+  int ingested = 0;
+  int duplicates = 0;
+  int skipped = 0;
+  int deferred = 0;
+  int failed = 0;
+
+  void record(WatchIngestionOutcome outcome) {
+    switch (outcome) {
+      case WatchIngestionOutcome.ingested:
+        ingested++;
+      case WatchIngestionOutcome.duplicate:
+        duplicates++;
+      case WatchIngestionOutcome.empty:
+        skipped++;
+      case WatchIngestionOutcome.incomplete:
+      case WatchIngestionOutcome.unreadable:
+      case WatchIngestionOutcome.noRoute:
+        deferred++;
+      case WatchIngestionOutcome.failed:
+        failed++;
+    }
+  }
+
+  WatchSyncSummary toSummary() => WatchSyncSummary(
+    ingested: ingested,
+    duplicates: duplicates,
+    skipped: skipped,
+    deferred: deferred,
+    failed: failed,
+  );
 }

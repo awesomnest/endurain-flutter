@@ -3,6 +3,7 @@ package com.endurain.endurain.wear
 import android.content.Context
 import androidx.core.content.edit
 import com.endurain.endurain.watchlink.WatchActivityType
+import com.endurain.endurain.watchlink.WatchSport
 
 /** The last workout queued for the phone, kept in shared preferences for the tile and complication. */
 class LastWorkoutPreferences(context: Context) : LastWorkoutSink {
@@ -13,6 +14,7 @@ class LastWorkoutPreferences(context: Context) : LastWorkoutSink {
     override fun save(summary: WorkoutSummary) {
         preferences.edit {
             putString(KEY_ACTIVITY_TYPE, summary.activityType.apiValue)
+            putString(KEY_SPORT, summary.sport.apiValue)
             putLong(KEY_ENDED_AT, summary.endedAtMillis)
             putLong(KEY_ELAPSED, summary.elapsedMillis)
             val distance = summary.distanceMeters
@@ -25,6 +27,9 @@ class LastWorkoutPreferences(context: Context) : LastWorkoutSink {
     /** The saved summary, or null before the first workout. */
     fun load(): WorkoutSummary? {
         val type = WatchActivityType.fromApiValue(preferences.getString(KEY_ACTIVITY_TYPE, null)) ?: return null
+        val sport =
+            WatchSport.fromApiValue(preferences.getString(KEY_SPORT, null))
+                ?: WatchSport.fromActivityType(type)
         return WorkoutSummary(
             activityType = type,
             endedAtMillis = preferences.getLong(KEY_ENDED_AT, 0),
@@ -36,12 +41,14 @@ class LastWorkoutPreferences(context: Context) : LastWorkoutSink {
                     null
                 },
             hasRoute = preferences.getBoolean(KEY_HAS_ROUTE, false),
+            sport = sport,
         )
     }
 
     private companion object {
         const val PREFERENCES_NAME = "endurain_wear_last_workout"
         const val KEY_ACTIVITY_TYPE = "activity_type"
+        const val KEY_SPORT = "sport"
         const val KEY_ENDED_AT = "ended_at_millis"
         const val KEY_ELAPSED = "elapsed_millis"
         const val KEY_DISTANCE_BITS = "distance_meters_bits"

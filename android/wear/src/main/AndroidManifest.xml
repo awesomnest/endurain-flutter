@@ -19,6 +19,20 @@
     <uses-permission android:name="android.permission.VIBRATE" />
     <!-- Ambient mode (AmbientLifecycleObserver). -->
     <uses-permission android:name="android.permission.WAKE_LOCK" />
+    <!-- Direct Wi-Fi FIT upload when configured. -->
+    <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+    <!-- External BLE HR, cadence, and power sensors directly on the watch. -->
+    <uses-permission
+        android:name="android.permission.BLUETOOTH"
+        android:maxSdkVersion="30" />
+    <uses-permission
+        android:name="android.permission.BLUETOOTH_ADMIN"
+        android:maxSdkVersion="30" />
+    <uses-permission
+        android:name="android.permission.BLUETOOTH_SCAN"
+        android:usesPermissionFlags="neverForLocation" />
+    <uses-permission android:name="android.permission.BLUETOOTH_CONNECT" />
 
     <application
         android:name=".EndurainWearApplication"
@@ -88,7 +102,7 @@
                 android:value="0" />
         </service>
 
-        <!-- Receives the phone's acknowledgements and settings. -->
+        <!-- Receives the phone's acknowledgements, routes, and settings. -->
         <service
             android:name=".PhoneListenerService"
             android:exported="true">
@@ -97,6 +111,14 @@
                 <data
                     android:host="*"
                     android:pathPrefix="/endurain/ack"
+                    android:scheme="wear" />
+                <data
+                    android:host="*"
+                    android:pathPrefix="/endurain/fit_ack"
+                    android:scheme="wear" />
+                <data
+                    android:host="*"
+                    android:pathPrefix="/endurain/route"
                     android:scheme="wear" />
                 <data
                     android:host="*"

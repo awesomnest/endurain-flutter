@@ -21,6 +21,7 @@ import androidx.health.services.client.data.LocationAccuracy
 import androidx.health.services.client.data.LocationAvailability
 import androidx.health.services.client.data.WarmUpConfig
 import com.endurain.endurain.watchlink.WatchActivityType
+import com.endurain.endurain.watchlink.WatchSport
 import kotlinx.coroutines.guava.await
 import java.time.Instant
 import kotlin.math.roundToInt
@@ -82,11 +83,19 @@ interface ExerciseGateway {
     /** What this watch can record for [type], or null when it cannot record it at all. */
     suspend fun support(type: WatchActivityType): ExerciseSupport?
 
+    /** What this watch can record for [sport] (outdoor or indoor), or null when unsupported. */
+    suspend fun support(sport: WatchSport): ExerciseSupport? = support(sport.legacyActivityType)
+
     /** Warms the sensors up for a countdown. */
     suspend fun prepare(
         type: WatchActivityType,
         metrics: Set<WorkoutMetric>,
     )
+
+    suspend fun prepare(
+        sport: WatchSport,
+        metrics: Set<WorkoutMetric>,
+    ) = prepare(sport.legacyActivityType, metrics)
 
     /** Starts recording [metrics]; with [autoPause], Health Services pauses while the user stands still. */
     suspend fun start(
@@ -95,9 +104,18 @@ interface ExerciseGateway {
         autoPause: Boolean,
     )
 
+    suspend fun start(
+        sport: WatchSport,
+        metrics: Set<WorkoutMetric>,
+        autoPause: Boolean,
+    ) = start(sport.legacyActivityType, metrics, autoPause)
+
     suspend fun pause()
 
     suspend fun resume()
+
+    /** Marks a manual lap in Health Services. */
+    suspend fun markLap() {}
 
     suspend fun end()
 
@@ -123,14 +141,21 @@ class HealthServicesExerciseGateway(context: Context) : ExerciseGateway {
     private val client: ExerciseClient by lazy { HealthServices.getClient(context.applicationContext).exerciseClient }
     private var registered: ExerciseUpdateCallback? = null
 
-    override suspend fun support(type: WatchActivityType): ExerciseSupport? {
-        val exerciseType = exerciseType(type)
+    override suspend fun support(type: WatchActivityType): ExerciseSupport? =
+        support(WatchSport.fromActivityType(type))
+
+    override suspend fun support(sport: WatchSport): ExerciseSupport? {
+        val exerciseType = exerciseType(sport)
         val capabilities = client.getCapabilitiesAsync().await()
         if (exerciseType !in capabilities.supportedExerciseTypes) return null
         val typeCapabilities = capabilities.getExerciseTypeCapabilities(exerciseType)
         val supported = typeCapabilities.supportedDataTypes
+        val metrics =
+            WorkoutMetric.entries
+                .filter { (sport.requiresGps || it != WorkoutMetric.LOCATION) && dataType(it) in supported }
+                .toSet()
         return ExerciseSupport(
-            metrics = WorkoutMetric.entries.filter { dataType(it) in supported }.toSet(),
+            metrics = metrics,
             autoPause = typeCapabilities.supportsAutoPauseAndResume,
         )
     }
@@ -138,29 +163,42 @@ class HealthServicesExerciseGateway(context: Context) : ExerciseGateway {
     override suspend fun prepare(
         type: WatchActivityType,
         metrics: Set<WorkoutMetric>,
+    ) = prepare(WatchSport.fromActivityType(type), metrics)
+
+    override suspend fun prepare(
+        sport: WatchSport,
+        metrics: Set<WorkoutMetric>,
     ) {
-        // Health Services warms up only heart rate and location; the other
-        // metrics (distance, speed) need nothing before the start.
+        // Health Services warms up only heart rate and location; indoor sports
+        // never request location warm-up.
         val warmUpTypes =
             metrics
-                .filter { it == WorkoutMetric.HEART_RATE || it == WorkoutMetric.LOCATION }
+                .filter { it == WorkoutMetric.HEART_RATE || (sport.requiresGps && it == WorkoutMetric.LOCATION) }
                 .map(Companion::dataType)
                 .filterIsInstance<DeltaDataType<*, *>>()
                 .toSet()
-        client.prepareExerciseAsync(WarmUpConfig(exerciseType(type), warmUpTypes)).await()
+        if (warmUpTypes.isEmpty()) return
+        client.prepareExerciseAsync(WarmUpConfig(exerciseType(sport), warmUpTypes)).await()
     }
 
     override suspend fun start(
         type: WatchActivityType,
         metrics: Set<WorkoutMetric>,
         autoPause: Boolean,
+    ) = start(WatchSport.fromActivityType(type), metrics, autoPause)
+
+    override suspend fun start(
+        sport: WatchSport,
+        metrics: Set<WorkoutMetric>,
+        autoPause: Boolean,
     ) {
-        val dataTypes = metrics.map(Companion::dataType).toSet()
+        val effectiveMetrics = if (sport.requiresGps) metrics else metrics - WorkoutMetric.LOCATION
+        val dataTypes = effectiveMetrics.map(Companion::dataType).toSet()
         val config =
-            ExerciseConfig.builder(exerciseType(type))
+            ExerciseConfig.builder(exerciseType(sport))
                 .setDataTypes(dataTypes)
                 .setIsAutoPauseAndResumeEnabled(autoPause)
-                .setIsGpsEnabled(DataType.LOCATION in dataTypes)
+                .setIsGpsEnabled(sport.requiresGps && DataType.LOCATION in dataTypes)
                 .build()
         client.startExerciseAsync(config).await()
     }
@@ -171,6 +209,10 @@ class HealthServicesExerciseGateway(context: Context) : ExerciseGateway {
 
     override suspend fun resume() {
         client.resumeExerciseAsync().await()
+    }
+
+    override suspend fun markLap() {
+        client.markLapAsync().await()
     }
 
     override suspend fun end() {
@@ -292,11 +334,17 @@ class HealthServicesExerciseGateway(context: Context) : ExerciseGateway {
             }
 
         fun exerciseType(type: WatchActivityType): ExerciseType =
-            when (type) {
-                WatchActivityType.RUN -> ExerciseType.RUNNING
-                WatchActivityType.RIDE -> ExerciseType.BIKING
-                WatchActivityType.WALK -> ExerciseType.WALKING
-                WatchActivityType.HIKE -> ExerciseType.HIKING
+            exerciseType(WatchSport.fromActivityType(type))
+
+        fun exerciseType(sport: WatchSport): ExerciseType =
+            when (sport) {
+                WatchSport.RUN -> ExerciseType.RUNNING
+                WatchSport.RIDE -> ExerciseType.BIKING
+                WatchSport.WALK -> ExerciseType.WALKING
+                WatchSport.HIKE -> ExerciseType.HIKING
+                WatchSport.TREADMILL -> ExerciseType.RUNNING_TREADMILL
+                WatchSport.INDOOR_RIDE -> ExerciseType.BIKING_STATIONARY
+                WatchSport.STRENGTH -> ExerciseType.STRENGTH_TRAINING
             }
     }
 }

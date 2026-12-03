@@ -10,11 +10,15 @@ class AppBottomNav extends StatelessWidget {
   const AppBottomNav({
     super.key,
     required this.mapTab,
+    this.analyticsTab,
     required this.settingsTab,
   });
 
   /// Builds the map tab's screen.
   final WidgetBuilder mapTab;
+
+  /// Builds the optional analytics tab's screen.
+  final WidgetBuilder? analyticsTab;
 
   /// Builds the settings tab's screen.
   final WidgetBuilder settingsTab;
@@ -36,6 +40,14 @@ class AppBottomNav extends StatelessWidget {
           cupertinoIcon: CupertinoIcons.map,
           builder: mapTab,
         ),
+        if (analyticsTab != null)
+          AdaptiveTab(
+            routeName: AppRoutes.analytics,
+            label: 'Analytics',
+            materialIcon: Icons.insights,
+            cupertinoIcon: CupertinoIcons.chart_bar_alt_fill,
+            builder: analyticsTab!,
+          ),
         AdaptiveTab(
           routeName: AppRoutes.settings,
           label: l10n.settingsTab,

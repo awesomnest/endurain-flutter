@@ -3,6 +3,7 @@ package com.endurain.endurain.wear
 import androidx.annotation.StringRes
 import com.endurain.endurain.watchlink.WatchActivityType
 import com.endurain.endurain.watchlink.WatchRecording
+import com.endurain.endurain.watchlink.WatchSport
 import java.io.IOException
 
 sealed interface WorkoutPhase {
@@ -35,6 +36,8 @@ data class WorkoutSummary(
     val elapsedMillis: Long,
     val distanceMeters: Double?,
     val hasRoute: Boolean,
+    val sport: WatchSport = WatchSport.fromActivityType(activityType),
+    val uploadedViaWifi: Boolean = false,
 )
 
 data class WorkoutUiState(
@@ -49,14 +52,32 @@ data class WorkoutUiState(
     val locationStatus: SensorStatus = SensorStatus.UNKNOWN,
     val heartRateStatus: SensorStatus = SensorStatus.UNKNOWN,
     @StringRes val errorMessage: Int? = null,
+    val sport: WatchSport? = activityType?.let(WatchSport::fromActivityType),
+    val hrZone: HrZone? = null,
+    val lapCount: Int = 0,
+    val lastLapDurationMillis: Long? = null,
+    val cadenceRpm: Int? = null,
+    val powerWatts: Int? = null,
+    val externalHrConnected: Boolean = false,
+    val breadcrumbStatus: BreadcrumbStatus? = null,
+    val activeRouteName: String? = null,
 )
 
-/** Receives the finished workout's handoff envelope. */
+/** Receives the finished workout's legacy JSON handoff envelope. */
 fun interface HandoffSink {
     @Throws(IOException::class)
     fun enqueue(
         data: ByteArray,
         sessionId: String,
+    )
+}
+
+/** Receives the finished workout's binary Garmin FIT payload and metadata. */
+fun interface FitHandoffSink {
+    @Throws(IOException::class)
+    fun enqueueFit(
+        entry: WorkoutHistoryEntry,
+        fitBytes: ByteArray,
     )
 }
 

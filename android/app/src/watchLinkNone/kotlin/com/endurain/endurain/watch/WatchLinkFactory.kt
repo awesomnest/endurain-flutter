@@ -22,7 +22,15 @@ private object UnsupportedWatchLink : WatchLink {
 
     override fun acknowledge(sessionId: String) {}
 
+    override fun pullPendingFitHandoffs(fitInbox: WatchFitInbox) {}
+
+    override fun acknowledgeFit(sessionId: String) {}
+
     override fun publishSettings(settings: WatchSettings) {}
+
+    override fun pushRoute(routeId: String, routeJson: ByteArray) {}
+
+    override fun deleteRoute(routeId: String) {}
 
     override fun startObserving(onLinkStatusChanged: (String) -> Unit) {}
 

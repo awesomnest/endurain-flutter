@@ -1,9 +1,11 @@
 import 'dart:convert';
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:endurain/features/activity/models/activity_type.dart';
 import 'package:endurain/features/activity/models/local_activity_record.dart';
 import 'package:endurain/features/activity/repositories/local_activity_repository.dart';
+import 'package:endurain/features/watch/models/watch_fit_handoff.dart';
 import 'package:endurain/features/watch/models/watch_session_handoff.dart';
 import 'package:endurain/features/watch/repositories/watch_ingestion_ledger.dart';
 import 'package:endurain/features/watch/services/watch_session_ingestion_service.dart';
@@ -318,4 +320,66 @@ void main() {
     expect(stored!.connectionOrigin, 'https://endurain.example');
     expect(stored.connectionProfileId, 'profile-1');
   });
+
+  test('ingests an indoor binary FIT workout with pointCount == 0', () async {
+    final fitBytes = Uint8List.fromList(<int>[
+      0x0E,
+      0x10,
+      0x2E,
+      0x46,
+      0x49,
+      0x54,
+    ]);
+    final handoff = WatchFitHandoff(
+      sessionId: 'indoor-treadmill-1',
+      activityType: 'run',
+      startedAt: DateTime.utc(2026, 6, 3, 9, 0),
+      endedAt: DateTime.utc(2026, 6, 3, 9, 30),
+      elapsedSeconds: 1800,
+      distanceMeters: 5000.0,
+      pointCount: 0,
+      fitBytes: fitBytes,
+    );
+
+    final result = await service.ingestFit(handoff);
+
+    expect(result.outcome, WatchIngestionOutcome.ingested);
+    expect(result.isAcknowledgeable, isTrue);
+    final stored = await repository.get(result.localActivityId!);
+    expect(stored, isNotNull);
+    expect(stored!.activityType, ActivityType.run);
+    expect(stored.pointCount, 0);
+    expect(stored.elapsedDurationSeconds, 1800);
+    expect(stored.distanceMeters, 5000.0);
+    expect(stored.gpxFileName, endsWith('.fit'));
+    expect(stored.uploadStatus, LocalActivityUploadStatus.pending);
+    final filePath = await repository.readGpxFilePath(stored);
+    expect(File(filePath).readAsBytesSync(), fitBytes);
+
+    final duplicate = await service.ingestFit(handoff);
+    expect(duplicate.outcome, WatchIngestionOutcome.duplicate);
+    expect(duplicate.isAcknowledgeable, isTrue);
+  });
+
+  test(
+    'treats an empty binary FIT payload as empty and acknowledgeable',
+    () async {
+      final handoff = WatchFitHandoff(
+        sessionId: 'empty-fit',
+        activityType: 'other',
+        startedAt: DateTime.utc(2026, 6, 3, 9, 0),
+        endedAt: DateTime.utc(2026, 6, 3, 9, 1),
+        elapsedSeconds: 60,
+        distanceMeters: 0,
+        pointCount: 0,
+        fitBytes: Uint8List(0),
+      );
+
+      final result = await service.ingestFit(handoff);
+
+      expect(result.outcome, WatchIngestionOutcome.empty);
+      expect(result.isAcknowledgeable, isTrue);
+      expect(await repository.count(), 0);
+    },
+  );
 }

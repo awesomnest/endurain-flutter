@@ -44,8 +44,9 @@ internal fun CountdownScreen(
     val remainingDescription = stringResource(R.string.countdown_seconds_left, remaining)
     ScreenScaffold { contentPadding ->
         CenteredColumn(contentPadding, Arrangement.spacedBy(4.dp, Alignment.CenterVertically)) {
-            state.activityType?.let {
-                Text(stringResource(it.label), style = MaterialTheme.typography.labelMedium)
+            val sportLabel = state.sport?.label ?: state.activityType?.label
+            sportLabel?.let {
+                Text(stringResource(it), style = MaterialTheme.typography.labelMedium)
             }
             Text(stringResource(R.string.countdown_starts_in), style = MaterialTheme.typography.labelSmall)
             Text(

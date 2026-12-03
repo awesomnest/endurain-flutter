@@ -28,8 +28,23 @@ interface WatchLink {
     /** Tells the watch it may delete its copy of [sessionId]. */
     fun acknowledge(sessionId: String)
 
+    /**
+     * Copies every binary `.fit` session the watch published, and the phone
+     * has not acknowledged yet, into [fitInbox].
+     */
+    fun pullPendingFitHandoffs(fitInbox: WatchFitInbox)
+
+    /** Tells the watch it may delete its binary `.fit` copy of [sessionId]. */
+    fun acknowledgeFit(sessionId: String)
+
     /** Replaces the settings the watch records with; it reads them when it next connects. */
     fun publishSettings(settings: WatchSettings)
+
+    /** Pushes a simplified breadcrumb route JSON payload to `/endurain/route/<hex>`. */
+    fun pushRoute(routeId: String, routeJson: ByteArray)
+
+    /** Removes a previously pushed breadcrumb route from `/endurain/route/<hex>`. */
+    fun deleteRoute(routeId: String)
 
     /** Starts reporting link changes to [onLinkStatusChanged]. */
     fun startObserving(onLinkStatusChanged: (String) -> Unit)
@@ -38,14 +53,18 @@ interface WatchLink {
 }
 
 /**
- * The recording settings the phone shares with the watch (the Dart
- * `WatchSettings`). The Wear OS app reads only [autoPauseEnabled]: Health
- * Services pauses on its own, with no delay to set. The delay stays in the
- * item, which Wear OS apps released before this one require.
+ * The recording and companion settings the phone shares with the watch (the
+ * Dart `WatchSettings`). The Wear OS app reads [autoPauseEnabled] plus the
+ * optional HR zone and Home-LAN direct upload keys; [autoPauseDelaySeconds]
+ * stays in the item for compatibility with earlier Wear OS builds.
  */
 data class WatchSettings(
     val autoPauseEnabled: Boolean,
     val autoPauseDelaySeconds: Int,
+    val maxHr: Int? = null,
+    val restingHr: Int? = null,
+    val directUploadUrl: String? = null,
+    val directUploadApiKey: String? = null,
 )
 
 /** Maps the link state to a Dart `WatchLinkStatus` name. */

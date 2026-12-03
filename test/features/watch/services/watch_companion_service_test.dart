@@ -1,8 +1,10 @@
 import 'dart:async';
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:endurain/core/diagnostics/diagnostics_service.dart';
 import 'package:endurain/features/activity/repositories/local_activity_repository.dart';
+import 'package:endurain/features/watch/models/watch_fit_handoff.dart';
 import 'package:endurain/features/watch/models/watch_link_status.dart';
 import 'package:endurain/features/watch/models/watch_session_handoff.dart';
 import 'package:endurain/features/watch/models/watch_settings.dart';
@@ -23,16 +25,22 @@ import '../../../helpers/sqlite_local_activity_repository.dart';
 class FakeWatchTransport implements WatchTransportAdapter {
   FakeWatchTransport({
     this.handoffs = const [],
+    this.fitHandoffs = const [],
     this.status = WatchLinkStatus.connected,
     this.failDrain = false,
   });
 
   final controller = StreamController<WatchTransportEvent>.broadcast();
   List<WatchSessionHandoff> handoffs;
+  List<WatchFitHandoff> fitHandoffs;
   WatchLinkStatus status;
   bool failDrain;
 
   final List<String> acknowledged = <String>[];
+  final List<String> acknowledgedFit = <String>[];
+  final Map<String, ({String name, String pointsJson})> pushedRoutes =
+      <String, ({String name, String pointsJson})>{};
+  final List<String> deletedRoutes = <String>[];
   final _firstAcknowledgement = Completer<void>();
   int drainCount = 0;
   bool disposed = false;
@@ -49,6 +57,9 @@ class FakeWatchTransport implements WatchTransportAdapter {
   Stream<WatchTransportEvent> get events => controller.stream;
 
   @override
+  Future<WatchLinkStatus> linkStatus() async => status;
+
+  @override
   Future<List<WatchSessionHandoff>> drainPendingHandoffs() async {
     drainCount++;
     final snapshot = handoffs;
@@ -60,6 +71,14 @@ class FakeWatchTransport implements WatchTransportAdapter {
       throw StateError('drain failed');
     }
     return snapshot;
+  }
+
+  @override
+  Future<List<WatchFitHandoff>> drainPendingFitHandoffs() async {
+    if (failDrain) {
+      throw StateError('fit drain failed');
+    }
+    return fitHandoffs;
   }
 
   final List<WatchSettings> publishedSettings = <WatchSettings>[];
@@ -77,6 +96,26 @@ class FakeWatchTransport implements WatchTransportAdapter {
   Future<void> acknowledgeHandoff(String sessionId) async {
     acknowledged.add(sessionId);
     if (!_firstAcknowledgement.isCompleted) _firstAcknowledgement.complete();
+  }
+
+  @override
+  Future<void> acknowledgeFitHandoff(String sessionId) async {
+    acknowledgedFit.add(sessionId);
+    if (!_firstAcknowledgement.isCompleted) _firstAcknowledgement.complete();
+  }
+
+  @override
+  Future<void> pushRoute({
+    required String id,
+    required String name,
+    required String pointsJson,
+  }) async {
+    pushedRoutes[id] = (name: name, pointsJson: pointsJson);
+  }
+
+  @override
+  Future<void> deleteRoute(String id) async {
+    deletedRoutes.add(id);
   }
 
   @override
@@ -529,8 +568,82 @@ void main() {
   test('the unsupported transport is inert', () async {
     const transport = UnsupportedWatchTransport();
 
+    expect(await transport.linkStatus(), WatchLinkStatus.unsupported);
     expect(await transport.drainPendingHandoffs(), isEmpty);
+    expect(await transport.drainPendingFitHandoffs(), isEmpty);
     await transport.acknowledgeHandoff('session_1');
+    await transport.acknowledgeFitHandoff('fit_1');
+    await transport.pushRoute(id: 'r', name: 'Loop', pointsJson: '[[0,0]]');
+    await transport.deleteRoute('r');
     await transport.dispose();
   });
+
+  test('ingests binary FIT handoffs including indoor pointCount == 0 and triggers upload', () async {
+    final fitBytes = Uint8List.fromList(<int>[0x0E, 0x10, 0x2E, 0x46]);
+    final fitHandoff = WatchFitHandoff(
+      sessionId: 'fit-indoor-42',
+      activityType: 'run',
+      startedAt: DateTime.utc(2026, 6, 3, 9, 0),
+      endedAt: DateTime.utc(2026, 6, 3, 9, 25),
+      elapsedSeconds: 1500,
+      distanceMeters: 4200.0,
+      pointCount: 0,
+      fitBytes: fitBytes,
+    );
+    final transport = FakeWatchTransport(fitHandoffs: [fitHandoff]);
+    var uploadDrains = 0;
+    final service = WatchCompanionService(
+      transport: transport,
+      ingestionService: ingestion,
+      readSettings: readSettings,
+      onActivitiesIngested: () async => uploadDrains++,
+    );
+
+    final summary = await service.syncPendingSessions();
+
+    expect(summary.ingested, 1);
+    expect(summary.failed, 0);
+    expect(transport.acknowledgedFit, ['fit-indoor-42']);
+    expect(uploadDrains, 1);
+    final expectedId = WatchSessionIngestionService.localActivityIdForFit(
+      fitHandoff,
+    );
+    final stored = await repository.get(expectedId);
+    expect(stored, isNotNull);
+    expect(stored!.gpxFileName, '$expectedId.fit');
+    expect(stored.pointCount, 0);
+    await service.dispose();
+  });
+
+  test(
+    'discardPendingSessions acknowledges pending FIT handoffs too',
+    () async {
+      final fitHandoff = WatchFitHandoff(
+        sessionId: 'fit-discard-1',
+        activityType: 'ride',
+        startedAt: DateTime.utc(2026, 6, 3, 9, 0),
+        endedAt: DateTime.utc(2026, 6, 3, 9, 10),
+        elapsedSeconds: 600,
+        distanceMeters: 0,
+        pointCount: 0,
+        fitBytes: Uint8List.fromList(<int>[1, 2, 3]),
+      );
+      final transport = FakeWatchTransport(
+        handoffs: [buildHandoff(sessionId: 'json-discard-1')],
+        fitHandoffs: [fitHandoff],
+      );
+      final service = WatchCompanionService(
+        transport: transport,
+        ingestionService: ingestion,
+        readSettings: readSettings,
+      );
+
+      await service.discardPendingSessions();
+
+      expect(transport.acknowledged, ['json-discard-1']);
+      expect(transport.acknowledgedFit, ['fit-discard-1']);
+      expect(await repository.count(), 0);
+      await service.dispose();
+    },
+  );
 }

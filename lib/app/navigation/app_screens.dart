@@ -7,6 +7,7 @@ import 'package:endurain/features/activity/screens/audio_announcement_settings_s
 import 'package:endurain/features/activity/screens/auto_pause_settings_screen.dart';
 import 'package:endurain/features/activity/screens/start_countdown_settings_screen.dart';
 import 'package:endurain/features/activity/widgets/activity_recording_overlay.dart';
+import 'package:endurain/features/analytics/screens/analytics_screen.dart';
 import 'package:endurain/features/auth/controllers/account_deletion_controller.dart';
 import 'package:endurain/features/auth/controllers/login_controller.dart';
 import 'package:endurain/features/auth/controllers/sign_up_controller.dart';
@@ -30,6 +31,7 @@ import 'package:endurain/features/settings/screens/server_settings_screen.dart';
 import 'package:endurain/features/settings/screens/settings_destinations.dart';
 import 'package:endurain/features/settings/screens/settings_screen.dart';
 import 'package:endurain/features/settings/screens/units_settings_screen.dart';
+import 'package:endurain/features/watch/screens/watch_settings_screen.dart';
 import 'package:flutter/widgets.dart';
 
 /// Builds every screen the app shows, handing each only the dependencies it
@@ -71,6 +73,15 @@ class AppScreens {
                 activity.audioAnnouncementSettingsController.settings,
             historyBuilder: activityHistory,
           ),
+    );
+  }
+
+  /// The analytics tab showing Elevate training load, zones, progressions,
+  /// heatmap, private segments, and yearly rewind.
+  Widget analytics(BuildContext context) {
+    return AnalyticsScreen(
+      createController: _services.analytics.createController,
+      urlLauncher: _services.infra.urlLauncher,
     );
   }
 
@@ -215,6 +226,9 @@ class AppScreens {
         powerService: sensors.power,
         cadenceService: sensors.cadence,
         openAppSettings: infra.location.openAppSettings,
+      ),
+      watch: (context) => WatchSettingsScreen(
+        createController: _services.watch.createSettingsController,
       ),
       healthSync: (context) => HealthSyncScreen(
         createController: health.createSyncController,

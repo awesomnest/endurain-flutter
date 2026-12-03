@@ -1,4 +1,5 @@
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:endurain/core/models/app_exception.dart';
 import 'package:endurain/features/activity/services/local_activity_gpx_storage.dart';
@@ -148,6 +149,29 @@ void main() {
       final fileName = await storage.write(id: 'activity_2', gpx: '<gpx />');
 
       expect(await storage.read(fileName), '<gpx />');
+    });
+
+    test('writes and deletes binary .fit files atomically', () async {
+      final bytes = Uint8List.fromList(<int>[
+        0x0E,
+        0x10,
+        0x2E,
+        0x46,
+        0x49,
+        0x54,
+      ]);
+      final fileName = await storage.writeBytes(
+        id: 'watch_fit_1',
+        bytes: bytes,
+      );
+
+      expect(fileName, 'watch_fit_1.fit');
+      expect(await storage.exists(fileName), isTrue);
+      final filePath = await storage.readFilePath(fileName);
+      expect(File(filePath).readAsBytesSync(), bytes);
+
+      await storage.delete(fileName);
+      expect(await storage.exists(fileName), isFalse);
     });
   });
 }

@@ -13,6 +13,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -34,28 +35,37 @@ import androidx.wear.compose.material3.Text
 import androidx.wear.compose.material3.lazy.rememberTransformationSpec
 import androidx.wear.compose.material3.lazy.transformedHeight
 import com.endurain.endurain.watchlink.WatchActivityType
+import com.endurain.endurain.watchlink.WatchSport
 
 @Composable
 internal fun StartScreen(
     enabled: Boolean,
     waitingCount: Int,
     countdownSeconds: Int,
-    onStart: (WatchActivityType) -> Unit,
+    onStart: (WatchActivityType) -> Unit = {},
     onCycleCountdown: () -> Unit,
+    onStartSport: (WatchSport) -> Unit = { onStart(it.legacyActivityType) },
+    onOpenHistory: (() -> Unit)? = null,
+    onOpenSensors: (() -> Unit)? = null,
+    routes: List<WatchRoute> = emptyList(),
+    selectedRouteId: String? = null,
+    onSelectRoute: (String?) -> Unit = {},
+    quickLaunchSport: WatchSport? = null,
+    onQuickLaunchConsumed: () -> Unit = {},
 ) {
     val context = LocalContext.current
     val activity = LocalActivity.current
-    var pendingType by remember { mutableStateOf<WatchActivityType?>(null) }
+    var pendingSport by remember { mutableStateOf<WatchSport?>(null) }
     var locationDenial by remember { mutableStateOf<LocationDenial?>(null) }
     val launcher =
         rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { results ->
-            val type = pendingType
-            pendingType = null
-            // Location is required for a route; the rest only adds data, and
-            // the workout screen names what a declined permission leaves out.
-            if (results[Manifest.permission.ACCESS_FINE_LOCATION] == true && type != null) {
+            val sport = pendingSport
+            pendingSport = null
+            if (sport == null) return@rememberLauncherForActivityResult
+            // Indoor sports start without GPS; outdoor sports require fine location.
+            if (!sport.requiresGps || results[Manifest.permission.ACCESS_FINE_LOCATION] == true) {
                 locationDenial = null
-                onStart(type)
+                onStartSport(sport)
             } else {
                 val showRationale =
                     activity == null ||
@@ -66,6 +76,16 @@ internal fun StartScreen(
                 locationDenial = ExercisePermissions.locationDenial(showRationale)
             }
         }
+    fun launchSport(sport: WatchSport) {
+        pendingSport = sport
+        launcher.launch(ExercisePermissions.requestedAtStart(Build.VERSION.SDK_INT, sport))
+    }
+    LaunchedEffect(quickLaunchSport, enabled) {
+        if (quickLaunchSport != null && enabled) {
+            onQuickLaunchConsumed()
+            launchSport(quickLaunchSport)
+        }
+    }
     // Back from the system settings with location allowed: drop the message.
     LifecycleResumeEffect(Unit) {
         val granted =
@@ -88,17 +108,32 @@ internal fun StartScreen(
                     transformation = SurfaceTransformation(transformationSpec),
                 ) { Text(stringResource(R.string.app_name)) }
             }
-            WatchActivityType.entries.forEach { type ->
+            WatchSport.entries.forEach { sport ->
                 item {
                     Button(
-                        onClick = {
-                            pendingType = type
-                            launcher.launch(ExercisePermissions.requestedAtStart(Build.VERSION.SDK_INT))
-                        },
+                        onClick = { launchSport(sport) },
                         enabled = enabled,
                         modifier = Modifier.fillMaxWidth().transformedHeight(this, transformationSpec),
                         transformation = SurfaceTransformation(transformationSpec),
-                        label = { Text(stringResource(type.label)) },
+                        label = { Text(stringResource(sport.label)) },
+                    )
+                }
+            }
+            if (routes.isNotEmpty()) {
+                item {
+                    val selected = routes.firstOrNull { it.id == selectedRouteId }
+                    val routeName = selected?.name ?: stringResource(R.string.route_none)
+                    Button(
+                        onClick = {
+                            val ids = listOf<String?>(null) + routes.map { it.id }
+                            val nextIdx = (ids.indexOf(selectedRouteId) + 1) % ids.size
+                            onSelectRoute(ids[nextIdx])
+                        },
+                        enabled = enabled,
+                        colors = ButtonDefaults.filledTonalButtonColors(),
+                        modifier = Modifier.fillMaxWidth().transformedHeight(this, transformationSpec),
+                        transformation = SurfaceTransformation(transformationSpec),
+                        label = { Text(stringResource(R.string.route_setting, routeName), maxLines = 1) },
                     )
                 }
             }
@@ -117,6 +152,30 @@ internal fun StartScreen(
                     transformation = SurfaceTransformation(transformationSpec),
                     label = { Text(stringResource(R.string.countdown_setting, value)) },
                 )
+            }
+            if (onOpenHistory != null) {
+                item {
+                    Button(
+                        onClick = onOpenHistory,
+                        enabled = enabled,
+                        colors = ButtonDefaults.filledTonalButtonColors(),
+                        modifier = Modifier.fillMaxWidth().transformedHeight(this, transformationSpec),
+                        transformation = SurfaceTransformation(transformationSpec),
+                        label = { Text(stringResource(R.string.history)) },
+                    )
+                }
+            }
+            if (onOpenSensors != null) {
+                item {
+                    Button(
+                        onClick = onOpenSensors,
+                        enabled = enabled,
+                        colors = ButtonDefaults.filledTonalButtonColors(),
+                        modifier = Modifier.fillMaxWidth().transformedHeight(this, transformationSpec),
+                        transformation = SurfaceTransformation(transformationSpec),
+                        label = { Text(stringResource(R.string.sensors)) },
+                    )
+                }
             }
             when (locationDenial) {
                 LocationDenial.ASK_AGAIN ->
