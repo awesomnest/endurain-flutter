@@ -38,7 +38,10 @@ jobs:
       contents: read
       packages: read
     container:
-      image: ghcr.io/endurain-project/endurain-flutter-ci:3.50.1
+      image: ghcr.io/awesomnest/endurain-flutter-ci:3.50.1
+      credentials:
+        username: ${{ github.actor }}
+        password: ${{ secrets.GITHUB_TOKEN }}
     steps:
       - name: Checkout code
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
