@@ -280,6 +280,14 @@ class _SettingsScreenState extends State<SettingsScreen> with OwnedControllers {
                         subtitle: l10n.healthSyncSettingsSubtitle,
                         destination: widget.destinations.healthSync,
                       ),
+                    if (!widget.isGuest && widget.destinations.immich != null)
+                      _SettingsNavTile(
+                        materialIcon: Icons.photo_library_outlined,
+                        cupertinoIcon: CupertinoIcons.photo_on_rectangle,
+                        title: 'Immich Photos',
+                        subtitle: 'Auto-match activity photos from Immich',
+                        destination: widget.destinations.immich,
+                      ),
                   ],
                 ),
                 const SizedBox(height: UIConstants.paddingStandard),

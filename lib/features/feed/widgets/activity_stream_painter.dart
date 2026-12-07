@@ -3,137 +3,303 @@ import 'dart:math' as math;
 import 'package:endurain/features/feed/models/server_activity_detail.dart';
 import 'package:material_ui/material_ui.dart';
 
-/// CustomPainter rendering an area + line curve with horizontal hairlines and
-/// an optional interactive scrub cursor for telemetry streams.
-class ActivityStreamAreaPainter extends CustomPainter {
-  const ActivityStreamAreaPainter({
+/// One telemetry metric series rendered on [ActivityStreamAreaPainter].
+@immutable
+class ChartSeriesData {
+  const ChartSeriesData({
+    required this.metric,
     required this.samples,
     required this.color,
-    required this.gridColor,
-    required this.scrubIndex,
+    required this.minVal,
+    required this.maxVal,
     required this.invertY,
+    required this.filledArea,
+    required this.formatAxisTick,
   });
 
+  final ActivityStreamMetric metric;
   final List<StreamSample> samples;
   final Color color;
-  final Color gridColor;
-  final int? scrubIndex;
+  final double minVal;
+  final double maxVal;
   final bool invertY;
+  final bool filledArea;
+  final String Function(double value) formatAxisTick;
+}
+
+/// CustomPainter rendering up to 3 overlaid telemetry series with X/Y axis
+/// tick labels, horizontal & vertical grid lines, dual Y-axes when 2+ series
+/// are active, and a unified multi-series scrub crosshair.
+class ActivityStreamAreaPainter extends CustomPainter {
+  const ActivityStreamAreaPainter({
+    required this.series,
+    required this.gridColor,
+    required this.axisTextColor,
+    required this.xTickLabels,
+    this.scrubFraction,
+  });
+
+  static const double leftAxisWidth = 46.0;
+  static const double topPad = 10.0;
+  static const double bottomAxisHeight = 22.0;
+
+  static double rightAxisWidthFor(int seriesCount) =>
+      seriesCount >= 2 ? 46.0 : 12.0;
+
+  final List<ChartSeriesData> series;
+  final Color gridColor;
+  final Color axisTextColor;
+  final List<String> xTickLabels;
+  final double? scrubFraction;
 
   @override
   void paint(Canvas canvas, Size size) {
-    if (samples.isEmpty || size.width <= 0 || size.height <= 0) {
+    if (series.isEmpty || size.width <= 0 || size.height <= 0) {
       return;
     }
 
-    const topPad = 8.0;
-    const bottomPad = 8.0;
-    final chartHeight = math.max(1.0, size.height - topPad - bottomPad);
+    final rightAxisWidth = rightAxisWidthFor(series.length);
+    const plotLeft = leftAxisWidth;
+    final plotRight = math.max(plotLeft + 1.0, size.width - rightAxisWidth);
+    const plotTop = topPad;
+    final plotBottom = math.max(plotTop + 1.0, size.height - bottomAxisHeight);
+    final plotRect = Rect.fromLTRB(plotLeft, plotTop, plotRight, plotBottom);
 
+    _paintGrid(canvas, plotRect);
+    _paintYAxisLabels(canvas, plotRect, series.first, isRight: false);
+    if (series.length >= 2) {
+      _paintYAxisLabels(canvas, plotRect, series[1], isRight: true);
+    }
+    _paintXAxisLabels(canvas, plotRect, size.width);
+
+    // Draw filled terrain/area series first so overlay lines stay crisp on top.
+    final ordered = <ChartSeriesData>[
+      for (final item in series)
+        if (item.filledArea) item,
+      for (final item in series)
+        if (!item.filledArea) item,
+    ];
+    for (final item in ordered) {
+      _paintSeries(canvas, plotRect, item);
+    }
+
+    if (scrubFraction != null) {
+      _paintScrubCrosshair(canvas, plotRect, scrubFraction!.clamp(0.0, 1.0));
+    }
+  }
+
+  void _paintGrid(Canvas canvas, Rect plotRect) {
     final gridPaint = Paint()
       ..color = gridColor
       ..strokeWidth = 1.0;
+
+    // 4 horizontal levels (top, 1/3, 2/3, bottom).
     for (var i = 0; i <= 3; i++) {
-      final y = topPad + (chartHeight * i / 3);
-      canvas.drawLine(Offset(0, y), Offset(size.width, y), gridPaint);
+      final y = plotRect.top + (plotRect.height * i / 3);
+      canvas.drawLine(
+        Offset(plotRect.left, y),
+        Offset(plotRect.right, y),
+        gridPaint,
+      );
     }
 
-    var minVal = double.infinity;
-    var maxVal = double.negativeInfinity;
-    for (final sample in samples) {
-      if (invertY && sample.value <= 0) {
+    // 4 vertical intervals (5 vertical lines at 0%, 25%, 50%, 75%, 100%).
+    final verticalGridPaint = Paint()
+      ..color = gridColor.withValues(alpha: 0.65)
+      ..strokeWidth = 0.8;
+    for (var i = 0; i <= 4; i++) {
+      final x = plotRect.left + (plotRect.width * i / 4);
+      canvas.drawLine(
+        Offset(x, plotRect.top),
+        Offset(x, plotRect.bottom),
+        verticalGridPaint,
+      );
+    }
+  }
+
+  void _paintYAxisLabels(
+    Canvas canvas,
+    Rect plotRect,
+    ChartSeriesData item, {
+    required bool isRight,
+  }) {
+    final range = (item.maxVal - item.minVal).abs();
+    final effectiveRange = range < 1e-6 ? 1.0 : range;
+    final style = TextStyle(
+      color: item.color,
+      fontSize: 10,
+      fontWeight: FontWeight.w600,
+      fontFeatures: const <FontFeature>[FontFeature.tabularFigures()],
+    );
+
+    for (var i = 0; i <= 3; i++) {
+      final fracFromTop = i / 3.0;
+      final value = item.invertY
+          ? item.minVal + fracFromTop * effectiveRange
+          : item.maxVal - fracFromTop * effectiveRange;
+      final label = item.formatAxisTick(value);
+      final tp = TextPainter(
+        text: TextSpan(text: label, style: style),
+        textDirection: TextDirection.ltr,
+        maxLines: 1,
+      )..layout(maxWidth: leftAxisWidth - 6);
+
+      final y = plotRect.top + (plotRect.height * fracFromTop) - tp.height / 2;
+      final dx = isRight
+          ? plotRect.right + 5
+          : math.max(0.0, plotRect.left - tp.width - 5);
+      tp.paint(canvas, Offset(dx, y));
+    }
+  }
+
+  void _paintXAxisLabels(Canvas canvas, Rect plotRect, double totalWidth) {
+    if (xTickLabels.isEmpty) {
+      return;
+    }
+    final style = TextStyle(
+      color: axisTextColor,
+      fontSize: 10,
+      fontWeight: FontWeight.w500,
+      fontFeatures: const <FontFeature>[FontFeature.tabularFigures()],
+    );
+    final count = xTickLabels.length;
+    for (var i = 0; i < count; i++) {
+      final label = xTickLabels[i];
+      if (label.isEmpty) {
         continue;
       }
-      if (sample.value < minVal) minVal = sample.value;
-      if (sample.value > maxVal) maxVal = sample.value;
-    }
-    if (!minVal.isFinite || !maxVal.isFinite) {
-      minVal = 0;
-      maxVal = 1;
-    }
-    final range = (maxVal - minVal).abs();
-    final effectiveRange = range < 1e-6 ? 1.0 : range;
+      final frac = count == 1 ? 0.5 : i / (count - 1);
+      final anchorX = plotRect.left + plotRect.width * frac;
+      final tp = TextPainter(
+        text: TextSpan(text: label, style: style),
+        textDirection: TextDirection.ltr,
+        maxLines: 1,
+      )..layout();
 
-    Offset pointFor(int index) {
-      final x = samples.length == 1
-          ? size.width / 2
-          : (index / (samples.length - 1)) * size.width;
-      final value = samples[index].value;
-      final clamped = invertY && value <= 0 ? maxVal : value;
-      final normalized = ((clamped - minVal) / effectiveRange).clamp(0.0, 1.0);
-      final yFraction = invertY ? normalized : (1.0 - normalized);
-      final y = topPad + yFraction * chartHeight;
-      return Offset(x, y);
+      double dx;
+      if (i == 0) {
+        dx = plotRect.left;
+      } else if (i == count - 1) {
+        dx = math.min(totalWidth - tp.width, plotRect.right - tp.width);
+      } else {
+        dx = (anchorX - tp.width / 2).clamp(0.0, totalWidth - tp.width);
+      }
+      tp.paint(canvas, Offset(dx, plotRect.bottom + 5));
+    }
+  }
+
+  void _paintSeries(Canvas canvas, Rect plotRect, ChartSeriesData item) {
+    final samples = item.samples;
+    if (samples.isEmpty) {
+      return;
     }
 
     final linePath = Path();
     final fillPath = Path();
     for (var i = 0; i < samples.length; i++) {
-      final pt = pointFor(i);
+      final pt = _pointForIndex(plotRect, item, i);
       if (i == 0) {
         linePath.moveTo(pt.dx, pt.dy);
-        fillPath
-          ..moveTo(pt.dx, size.height - bottomPad)
-          ..lineTo(pt.dx, pt.dy);
+        if (item.filledArea) {
+          fillPath
+            ..moveTo(pt.dx, plotRect.bottom)
+            ..lineTo(pt.dx, pt.dy);
+        }
       } else {
         linePath.lineTo(pt.dx, pt.dy);
-        fillPath.lineTo(pt.dx, pt.dy);
+        if (item.filledArea) {
+          fillPath.lineTo(pt.dx, pt.dy);
+        }
       }
     }
-    final lastPt = pointFor(samples.length - 1);
-    fillPath
-      ..lineTo(lastPt.dx, size.height - bottomPad)
-      ..close();
 
-    final fillPaint = Paint()
-      ..shader = LinearGradient(
-        begin: Alignment.topCenter,
-        end: Alignment.bottomCenter,
-        colors: <Color>[
-          color.withValues(alpha: 0.30),
-          color.withValues(alpha: 0.02),
-        ],
-      ).createShader(Rect.fromLTWH(0, topPad, size.width, chartHeight));
-    canvas.drawPath(fillPath, fillPaint);
+    if (item.filledArea) {
+      final lastPt = _pointForIndex(plotRect, item, samples.length - 1);
+      fillPath
+        ..lineTo(lastPt.dx, plotRect.bottom)
+        ..close();
 
+      final alphaTop = series.length > 1 ? 0.22 : 0.30;
+      final fillPaint = Paint()
+        ..shader = LinearGradient(
+          begin: Alignment.topCenter,
+          end: Alignment.bottomCenter,
+          colors: <Color>[
+            item.color.withValues(alpha: alphaTop),
+            item.color.withValues(alpha: 0.02),
+          ],
+        ).createShader(plotRect);
+      canvas.drawPath(fillPath, fillPaint);
+    }
+
+    final strokeWidth = item.filledArea && series.length > 1 ? 1.8 : 2.2;
     final linePaint = Paint()
-      ..color = color
-      ..strokeWidth = 2.2
+      ..color = item.color
+      ..strokeWidth = strokeWidth
       ..style = PaintingStyle.stroke
       ..strokeJoin = StrokeJoin.round
       ..strokeCap = StrokeCap.round;
     canvas.drawPath(linePath, linePaint);
+  }
 
-    if (scrubIndex != null &&
-        scrubIndex! >= 0 &&
-        scrubIndex! < samples.length) {
-      final active = pointFor(scrubIndex!);
-      final cursorPaint = Paint()
-        ..color = color.withValues(alpha: 0.65)
-        ..strokeWidth = 1.25;
-      canvas.drawLine(
-        Offset(active.dx, topPad),
-        Offset(active.dx, size.height - bottomPad),
-        cursorPaint,
-      );
-      canvas.drawCircle(active, 5, Paint()..color = color);
+  void _paintScrubCrosshair(Canvas canvas, Rect plotRect, double fraction) {
+    final x = plotRect.left + fraction * plotRect.width;
+    final cursorPaint = Paint()
+      ..color = axisTextColor.withValues(alpha: 0.55)
+      ..strokeWidth = 1.25;
+    canvas.drawLine(
+      Offset(x, plotRect.top),
+      Offset(x, plotRect.bottom),
+      cursorPaint,
+    );
+
+    for (final item in series) {
+      if (item.samples.isEmpty) {
+        continue;
+      }
+      final idx = item.samples.length == 1
+          ? 0
+          : (fraction * (item.samples.length - 1)).round().clamp(
+              0,
+              item.samples.length - 1,
+            );
+      final pt = Offset(x, _pointForIndex(plotRect, item, idx).dy);
+      canvas.drawCircle(pt, 4.5, Paint()..color = item.color);
       canvas.drawCircle(
-        active,
-        5,
+        pt,
+        4.5,
         Paint()
           ..color = Colors.white
           ..style = PaintingStyle.stroke
-          ..strokeWidth = 2,
+          ..strokeWidth = 1.8,
       );
     }
   }
 
+  Offset _pointForIndex(Rect plotRect, ChartSeriesData item, int index) {
+    final count = item.samples.length;
+    final x = count == 1
+        ? plotRect.center.dx
+        : plotRect.left + (index / (count - 1)) * plotRect.width;
+    final value = item.samples[index].value;
+    final range = (item.maxVal - item.minVal).abs();
+    final effectiveRange = range < 1e-6 ? 1.0 : range;
+    final clamped = item.invertY && value <= 0 ? item.maxVal : value;
+    final normalized = ((clamped - item.minVal) / effectiveRange).clamp(
+      0.0,
+      1.0,
+    );
+    final yFraction = item.invertY ? normalized : (1.0 - normalized);
+    final y = plotRect.top + yFraction * plotRect.height;
+    return Offset(x, y);
+  }
+
   @override
   bool shouldRepaint(covariant ActivityStreamAreaPainter oldDelegate) {
-    return oldDelegate.samples != samples ||
-        oldDelegate.color != color ||
+    return oldDelegate.series != series ||
         oldDelegate.gridColor != gridColor ||
-        oldDelegate.scrubIndex != scrubIndex ||
-        oldDelegate.invertY != invertY;
+        oldDelegate.axisTextColor != axisTextColor ||
+        oldDelegate.scrubFraction != scrubFraction ||
+        oldDelegate.xTickLabels != xTickLabels;
   }
 }

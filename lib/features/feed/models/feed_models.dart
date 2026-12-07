@@ -1,9 +1,8 @@
+import 'package:endurain/features/feed/models/feed_edit_models.dart';
 import 'package:endurain/features/feed/models/feed_json_helpers.dart';
 import 'package:flutter/foundation.dart';
 
-/// Resolves a potentially relative backend asset URL (e.g.
-/// `/api/v1/activities/<id>/thumbnail?t=...`) into an absolute URL.
-typedef FeedAssetUrlResolver = String? Function(String? rawUrl);
+export 'package:endurain/features/feed/models/feed_edit_models.dart';
 
 /// Feed scope accepted by `GET /api/v1/activities/feed?scope=...`.
 enum FeedScope {
@@ -71,6 +70,9 @@ class ServerActivitySummary {
     required this.name,
     required this.activityType,
     required this.distance,
+    this.userId,
+    this.version,
+    this.gearId,
     this.description,
     this.privateNotes,
     this.startTime,
@@ -109,10 +111,16 @@ class ServerActivitySummary {
     this.hideLocation = false,
     this.hideStartTime = false,
     this.hideLaps = false,
+    this.hideGear = false,
+    this.hideWorkoutSetsSteps = false,
+    this.media = const <ActivityMediaItem>[],
     this.owner,
   });
 
   final String id;
+  final String? userId;
+  final int? version;
+  final String? gearId;
   final String name;
   final String? description;
   final String? privateNotes;
@@ -168,6 +176,9 @@ class ServerActivitySummary {
   final bool hideLocation;
   final bool hideStartTime;
   final bool hideLaps;
+  final bool hideGear;
+  final bool hideWorkoutSetsSteps;
+  final List<ActivityMediaItem> media;
   final FeedUserProfile? owner;
 
   /// Active duration in seconds, preferring timer time over elapsed time.
@@ -199,6 +210,62 @@ class ServerActivitySummary {
     return model ?? maker;
   }
 
+  /// Returns a copy with updated [media] list (used after uploading or
+  /// deleting photos without losing detail state).
+  ServerActivitySummary copyWithMedia(List<ActivityMediaItem> nextMedia) {
+    return ServerActivitySummary(
+      id: id,
+      userId: userId,
+      version: version,
+      gearId: gearId,
+      name: name,
+      description: description,
+      privateNotes: privateNotes,
+      activityType: activityType,
+      startTime: startTime,
+      city: city,
+      town: town,
+      country: country,
+      visibility: visibility,
+      isHidden: isHidden,
+      distance: distance,
+      totalElapsedTime: totalElapsedTime,
+      totalTimerTime: totalTimerTime,
+      elevationGain: elevationGain,
+      elevationLoss: elevationLoss,
+      pace: pace,
+      averageSpeed: averageSpeed,
+      maxSpeed: maxSpeed,
+      averageHr: averageHr,
+      maxHr: maxHr,
+      averagePower: averagePower,
+      maxPower: maxPower,
+      normalizedPower: normalizedPower,
+      averageCad: averageCad,
+      maxCad: maxCad,
+      calories: calories,
+      workoutFeeling: workoutFeeling,
+      workoutRpe: workoutRpe,
+      trackerManufacturer: trackerManufacturer,
+      trackerModel: trackerModel,
+      mapThumbnailUrl: mapThumbnailUrl,
+      hideMap: hideMap,
+      hideHr: hideHr,
+      hidePower: hidePower,
+      hideCadence: hideCadence,
+      hideElevation: hideElevation,
+      hideSpeed: hideSpeed,
+      hidePace: hidePace,
+      hideLocation: hideLocation,
+      hideStartTime: hideStartTime,
+      hideLaps: hideLaps,
+      hideGear: hideGear,
+      hideWorkoutSetsSteps: hideWorkoutSetsSteps,
+      media: List<ActivityMediaItem>.unmodifiable(nextMedia),
+      owner: owner,
+    );
+  }
+
   factory ServerActivitySummary.fromJson(
     Map<String, dynamic> json, {
     FeedAssetUrlResolver? resolveAssetUrl,
@@ -209,8 +276,24 @@ class ServerActivitySummary {
         ? resolveAssetUrl(rawThumb)
         : rawThumb;
 
+    final rawMedia = json['media'];
+    final media = <ActivityMediaItem>[];
+    if (rawMedia is List) {
+      for (final entry in rawMedia) {
+        if (entry is Map) {
+          final map = entry.map((k, v) => MapEntry(k.toString(), v));
+          media.add(
+            ActivityMediaItem.fromJson(map, resolveAssetUrl: resolveAssetUrl),
+          );
+        }
+      }
+    }
+
     return ServerActivitySummary(
       id: readFeedString(json['id']) ?? '',
+      userId: readFeedString(json['user_id']),
+      version: readFeedInt(json['version']),
+      gearId: readFeedString(json['gear_id']),
       name: readFeedString(json['name']) ?? 'Workout',
       description: readFeedString(json['description']),
       privateNotes: readFeedString(json['private_notes']),
@@ -252,6 +335,9 @@ class ServerActivitySummary {
       hideLocation: readFeedBool(json['hide_location']),
       hideStartTime: readFeedBool(json['hide_start_time']),
       hideLaps: readFeedBool(json['hide_laps']),
+      hideGear: readFeedBool(json['hide_gear']),
+      hideWorkoutSetsSteps: readFeedBool(json['hide_workout_sets_steps']),
+      media: List<ActivityMediaItem>.unmodifiable(media),
       owner: owner,
     );
   }

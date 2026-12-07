@@ -107,6 +107,13 @@ class FeedActivityCard extends StatelessWidget {
                   hairline: brand.hairline,
                 ),
               ],
+              if (activity.media.isNotEmpty) ...[
+                const SizedBox(height: UIConstants.paddingMedium),
+                _FeedPhotoStrip(
+                  media: activity.media,
+                  hairline: brand.hairline,
+                ),
+              ],
             ],
           ),
         ),
@@ -406,6 +413,80 @@ class _MapThumbnailPreview extends StatelessWidget {
             errorBuilder: (_, _, _) => const SizedBox.shrink(),
           ),
         ),
+      ),
+    );
+  }
+}
+
+class _FeedPhotoStrip extends StatelessWidget {
+  const _FeedPhotoStrip({required this.media, required this.hairline});
+
+  final List<ActivityMediaItem> media;
+  final Color hairline;
+
+  static const int _maxVisible = 5;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final visibleCount = media.length > _maxVisible
+        ? _maxVisible
+        : media.length;
+    final extraCount = media.length - visibleCount;
+
+    return SizedBox(
+      key: const ValueKey<String>('feed-card-photo-strip'),
+      height: 72,
+      child: ListView.separated(
+        scrollDirection: Axis.horizontal,
+        itemCount: visibleCount,
+        separatorBuilder: (_, _) => const SizedBox(width: 6),
+        itemBuilder: (context, index) {
+          final item = media[index];
+          final isOverflowTile = extraCount > 0 && index == visibleCount - 1;
+          return ClipRRect(
+            borderRadius: BorderRadius.circular(AppThemeTokens.radiusInput),
+            child: Container(
+              width: 72,
+              height: 72,
+              decoration: BoxDecoration(
+                color: theme.colorScheme.surfaceContainerHighest.withValues(
+                  alpha: 0.35,
+                ),
+                border: Border.all(color: hairline),
+                borderRadius: BorderRadius.circular(AppThemeTokens.radiusInput),
+              ),
+              child: Stack(
+                fit: StackFit.expand,
+                children: [
+                  Image.network(
+                    item.url,
+                    fit: BoxFit.cover,
+                    errorBuilder: (_, _, _) => Icon(
+                      Icons.photo_outlined,
+                      size: 20,
+                      color: theme.colorScheme.onSurfaceVariant,
+                    ),
+                  ),
+                  if (isOverflowTile)
+                    ColoredBox(
+                      color: Colors.black54,
+                      child: Center(
+                        child: Text(
+                          '+$extraCount',
+                          style: const TextStyle(
+                            color: Colors.white,
+                            fontWeight: FontWeight.w700,
+                            fontSize: 14,
+                          ),
+                        ),
+                      ),
+                    ),
+                ],
+              ),
+            ),
+          );
+        },
       ),
     );
   }

@@ -4,6 +4,7 @@ import 'package:endurain/core/theme/brand_colors.dart';
 import 'package:endurain/features/analytics/models/analytics_models.dart';
 import 'package:endurain/features/analytics/widgets/analytics_formatters.dart';
 import 'package:endurain/shared/adaptive/adaptive.dart';
+import 'package:endurain/shared/widgets/training_metric_info_button.dart';
 import 'package:material_ui/material_ui.dart';
 
 /// Displays HR, Power, or Pace training zone time distribution with horizontal
@@ -27,10 +28,19 @@ class ZonesPanelWidget extends StatelessWidget {
         AnalyticsZoneMetric.pace: 'Pace',
       };
 
+  static TrainingMetricInfoTopic _infoTopicFor(AnalyticsZoneMetric metric) {
+    return switch (metric) {
+      AnalyticsZoneMetric.hr => TrainingMetricInfoTopic.hrZones,
+      AnalyticsZoneMetric.power => TrainingMetricInfoTopic.powerZones,
+      AnalyticsZoneMetric.pace => TrainingMetricInfoTopic.paceZones,
+    };
+  }
+
   @override
   Widget build(BuildContext context) {
     final brand = BrandColors.of(context);
     final distribution = data;
+    final infoTopic = _infoTopicFor(selectedMetric);
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -44,9 +54,30 @@ class ZonesPanelWidget extends StatelessWidget {
         if (distribution == null ||
             distribution.zones.isEmpty ||
             distribution.totalSeconds <= 0)
-          const AnalyticsCard(
-            child: AdaptiveEmptyStateText(
-              message: 'No zone distribution data recorded for this metric.',
+          AnalyticsCard(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Row(
+                  children: [
+                    Text(
+                      '${_metricLabels[selectedMetric]} Zones',
+                      style: TextStyle(
+                        fontSize: AppThemeTokens.fontSizeItem,
+                        fontWeight: FontWeight.w700,
+                        color: analyticsTextColor(context),
+                      ),
+                    ),
+                    const SizedBox(width: 4),
+                    TrainingMetricInfoButton(topic: infoTopic),
+                  ],
+                ),
+                const SizedBox(height: UIConstants.paddingSmall),
+                const AdaptiveEmptyStateText(
+                  message:
+                      'No zone distribution data recorded for this metric.',
+                ),
+              ],
             ),
           )
         else
@@ -56,7 +87,7 @@ class ZonesPanelWidget extends StatelessWidget {
               children: [
                 Row(
                   children: [
-                    Expanded(
+                    Flexible(
                       child: Text(
                         '${_metricLabels[distribution.metric]} Zones · '
                         '${formatSportLabel(distribution.sportCategory)}',
@@ -67,6 +98,11 @@ class ZonesPanelWidget extends StatelessWidget {
                         ),
                       ),
                     ),
+                    const SizedBox(width: 4),
+                    TrainingMetricInfoButton(
+                      topic: _infoTopicFor(distribution.metric),
+                    ),
+                    const Spacer(),
                     Text(
                       '${distribution.days}d · '
                       '${formatAnalyticsDuration(distribution.totalSeconds)}',

@@ -16,6 +16,7 @@ import 'package:endurain/features/auth/screens/login_screen.dart';
 import 'package:endurain/features/auth/services/auth_coordinator.dart';
 import 'package:endurain/features/auth/services/sign_up_service.dart';
 import 'package:endurain/features/feed/screens/feed_screen.dart';
+import 'package:endurain/features/feed/screens/immich_settings_screen.dart';
 import 'package:endurain/features/health/screens/health_sync_screen.dart';
 import 'package:endurain/features/map/controllers/tile_server_settings_controller.dart';
 import 'package:endurain/features/map/screens/map_screen.dart';
@@ -68,6 +69,7 @@ class AppScreens {
     return FeedScreen(
       createController: _services.feed.createFeedController,
       createDetailController: _services.feed.createDetailController,
+      createEditController: _services.feed.createEditController,
       mapSettingsRepository: _services.createMapSettingsRepository(),
       urlLauncher: _services.infra.urlLauncher,
       topBanner: UpdateAvailableBanner(
@@ -307,6 +309,9 @@ class AppScreens {
       ),
       watch: (context) => WatchSettingsScreen(
         createController: _services.watch.createSettingsController,
+      ),
+      immich: (context) => ImmichSettingsScreen(
+        createController: _services.feed.createImmichSettingsController,
       ),
       healthSync: (context) => HealthSyncScreen(
         createController: health.createSyncController,

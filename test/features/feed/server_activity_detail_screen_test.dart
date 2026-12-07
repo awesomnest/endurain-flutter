@@ -3,6 +3,7 @@ import 'package:endurain/features/feed/controllers/server_activity_detail_contro
 import 'package:endurain/features/feed/models/feed_models.dart';
 import 'package:endurain/features/feed/models/server_activity_detail.dart';
 import 'package:endurain/features/feed/screens/server_activity_detail_screen.dart';
+import 'package:endurain/features/feed/widgets/activity_stream_chart.dart';
 import 'package:flutter_map/flutter_map.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:latlong2/latlong.dart';
@@ -144,14 +145,27 @@ void main() {
         await tester.pumpAndSettle();
 
         expect(find.text('Telemetry Streams'), findsOneWidget);
-        expect(controller.selectedMetric, ActivityStreamMetric.elevation);
+        expect(controller.selectedMetrics, <ActivityStreamMetric>[
+          ActivityStreamMetric.elevation,
+          ActivityStreamMetric.heartRate,
+        ]);
 
-        // Switch stream metric chip to Heart Rate.
-        await tester.tap(find.text('Heart Rate'));
+        // Toggle Power chip onto the chart overlay (3rd metric).
+        final powerChip = find.descendant(
+          of: find.byType(ActivityStreamChart),
+          matching: find.text('Power'),
+        );
+        await tester.ensureVisible(powerChip);
         await tester.pumpAndSettle();
-        expect(controller.selectedMetric, ActivityStreamMetric.heartRate);
-        expect(find.text('140 bpm'), findsOneWidget);
-        expect(find.text('182 bpm'), findsOneWidget);
+        await tester.tap(powerChip);
+        await tester.pumpAndSettle();
+        expect(controller.selectedMetrics, <ActivityStreamMetric>[
+          ActivityStreamMetric.elevation,
+          ActivityStreamMetric.heartRate,
+          ActivityStreamMetric.power,
+        ]);
+        expect(find.textContaining('140 bpm'), findsOneWidget);
+        expect(find.textContaining('340 W'), findsOneWidget);
 
         await tester.drag(find.byType(ListView), const Offset(0, -700));
         await tester.pumpAndSettle();

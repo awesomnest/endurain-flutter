@@ -3,6 +3,7 @@ import 'package:endurain/core/theme/app_theme_tokens.dart';
 import 'package:endurain/core/theme/brand_colors.dart';
 import 'package:endurain/features/feed/models/server_activity_detail.dart';
 import 'package:endurain/features/feed/widgets/feed_activity_helpers.dart';
+import 'package:endurain/shared/widgets/training_metric_info_button.dart';
 import 'package:material_ui/material_ui.dart';
 
 /// Card displaying Elevate Training Load scores (Stress Score, IF, TRIMP,
@@ -75,11 +76,17 @@ class ActivityElevateCard extends StatelessWidget {
             children: [
               Icon(Icons.insights_rounded, size: 18, color: brand.brand),
               const SizedBox(width: 8),
-              Text(
-                'Elevate Training Load',
-                style: theme.textTheme.titleMedium?.copyWith(
-                  fontWeight: FontWeight.w700,
+              Flexible(
+                child: Text(
+                  'Elevate Training Load',
+                  style: theme.textTheme.titleMedium?.copyWith(
+                    fontWeight: FontWeight.w700,
+                  ),
                 ),
+              ),
+              const SizedBox(width: 4),
+              const TrainingMetricInfoButton(
+                topic: TrainingMetricInfoTopic.trainingLoad,
               ),
             ],
           ),
@@ -135,6 +142,7 @@ class ActivityElevateCard extends StatelessWidget {
             const SizedBox(height: UIConstants.paddingStandard),
             _ZoneBarsBlock(
               title: 'Heart Rate Zones',
+              infoTopic: TrainingMetricInfoTopic.hrZones,
               zonesSeconds: analytics.hrZonesSeconds,
               palette: <Color>[
                 brand.info,
@@ -149,6 +157,7 @@ class ActivityElevateCard extends StatelessWidget {
             const SizedBox(height: UIConstants.paddingStandard),
             _ZoneBarsBlock(
               title: 'Power Zones',
+              infoTopic: TrainingMetricInfoTopic.powerZones,
               zonesSeconds: analytics.powerZonesSeconds,
               palette: <Color>[
                 brand.info,
@@ -165,6 +174,7 @@ class ActivityElevateCard extends StatelessWidget {
             const SizedBox(height: UIConstants.paddingStandard),
             _ZoneBarsBlock(
               title: 'Pace Zones',
+              infoTopic: TrainingMetricInfoTopic.paceZones,
               zonesSeconds: analytics.paceZonesSeconds,
               palette: <Color>[
                 brand.info,
@@ -194,11 +204,13 @@ class ActivityElevateCard extends StatelessWidget {
 class _ZoneBarsBlock extends StatelessWidget {
   const _ZoneBarsBlock({
     required this.title,
+    required this.infoTopic,
     required this.zonesSeconds,
     required this.palette,
   });
 
   final String title;
+  final TrainingMetricInfoTopic infoTopic;
   final List<double> zonesSeconds;
   final List<Color> palette;
 
@@ -213,11 +225,19 @@ class _ZoneBarsBlock extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Text(
-          title,
-          style: theme.textTheme.labelLarge?.copyWith(
-            fontWeight: FontWeight.w700,
-          ),
+        Row(
+          children: [
+            Flexible(
+              child: Text(
+                title,
+                style: theme.textTheme.labelLarge?.copyWith(
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+            ),
+            const SizedBox(width: 4),
+            TrainingMetricInfoButton(topic: infoTopic),
+          ],
         ),
         const SizedBox(height: UIConstants.paddingCompact),
         for (var i = 0; i < zonesSeconds.length; i++) ...[

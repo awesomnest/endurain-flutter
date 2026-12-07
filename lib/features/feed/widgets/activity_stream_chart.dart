@@ -3,24 +3,32 @@ import 'package:endurain/core/models/measurement_system.dart';
 import 'package:endurain/core/theme/app_theme_tokens.dart';
 import 'package:endurain/core/theme/brand_colors.dart';
 import 'package:endurain/features/feed/models/server_activity_detail.dart';
+import 'package:endurain/features/feed/widgets/activity_stream_chart_controls.dart';
 import 'package:endurain/features/feed/widgets/activity_stream_painter.dart';
 import 'package:endurain/features/feed/widgets/feed_activity_helpers.dart';
 import 'package:material_ui/material_ui.dart';
 
 /// Interactive zero-dependency `CustomPainter` telemetry chart supporting
-/// metric switching, Min/Avg/Max summary, and touch scrubbing.
+/// up to 3 overlaid metrics simultaneously, Time/Distance X-axis switching,
+/// X/Y axis ticks, Min/Avg/Max legends, and unified multi-metric scrubbing.
 class ActivityStreamChart extends StatefulWidget {
   const ActivityStreamChart({
     super.key,
     required this.streams,
-    required this.selectedMetric,
-    required this.onSelectMetric,
+    required this.selectedMetrics,
+    required this.onToggleMetric,
+    required this.xAxisMode,
+    required this.onXAxisModeChanged,
+    this.totalDistanceMeters,
     this.measurementSystem,
   });
 
   final ServerActivityStreams streams;
-  final ActivityStreamMetric? selectedMetric;
-  final ValueChanged<ActivityStreamMetric> onSelectMetric;
+  final List<ActivityStreamMetric> selectedMetrics;
+  final ValueChanged<ActivityStreamMetric> onToggleMetric;
+  final StreamXAxisMode xAxisMode;
+  final ValueChanged<StreamXAxisMode> onXAxisModeChanged;
+  final double? totalDistanceMeters;
   final MeasurementSystem? measurementSystem;
 
   @override
@@ -28,14 +36,14 @@ class ActivityStreamChart extends StatefulWidget {
 }
 
 class _ActivityStreamChartState extends State<ActivityStreamChart> {
-  int? _scrubIndex;
+  double? _scrubFraction;
 
   @override
   void didUpdateWidget(covariant ActivityStreamChart oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (oldWidget.selectedMetric != widget.selectedMetric ||
-        oldWidget.streams != widget.streams) {
-      _scrubIndex = null;
+    if (oldWidget.streams != widget.streams ||
+        oldWidget.xAxisMode != widget.xAxisMode) {
+      _scrubFraction = null;
     }
   }
 
@@ -46,25 +54,65 @@ class _ActivityStreamChartState extends State<ActivityStreamChart> {
       return const SizedBox.shrink();
     }
 
-    final metric =
-        (widget.selectedMetric != null &&
-            available.contains(widget.selectedMetric))
-        ? widget.selectedMetric!
-        : available.first;
+    final activeMetrics = <ActivityStreamMetric>[
+      for (final m in widget.selectedMetrics)
+        if (available.contains(m)) m,
+    ];
+    if (activeMetrics.isEmpty) {
+      activeMetrics.add(available.first);
+    }
 
     final theme = Theme.of(context);
     final brand = BrandColors.of(context);
     final system = widget.measurementSystem ?? feedMeasurementSystemOf(context);
-    final rawSamples = widget.streams.samplesFor(metric);
-    final samples = _downsample(rawSamples, maxPoints: 240);
-    final accent = _metricColor(metric, brand);
-    final stats = _computeStats(metric, rawSamples);
-    final activeSample =
-        _scrubIndex != null &&
-            _scrubIndex! >= 0 &&
-            _scrubIndex! < samples.length
-        ? samples[_scrubIndex!]
-        : null;
+
+    final builtSeries = <ChartSeriesData>[];
+    final statsByMetric = <ActivityStreamMetric, StreamMetricStats>{};
+    for (final metric in activeMetrics) {
+      final raw = widget.streams.samplesFor(metric);
+      final samples = _downsample(raw, maxPoints: 240);
+      final stats = _computeStats(metric, raw);
+      if (stats == null) {
+        continue;
+      }
+      statsByMetric[metric] = stats;
+      final filled =
+          metric == ActivityStreamMetric.elevation || activeMetrics.length == 1;
+      builtSeries.add(
+        ChartSeriesData(
+          metric: metric,
+          samples: samples,
+          color: streamMetricColor(metric, brand),
+          minVal: stats.min,
+          maxVal: stats.max,
+          invertY: metric == ActivityStreamMetric.pace,
+          filledArea: filled,
+          formatAxisTick: (v) => formatStreamAxisTick(metric, v, system),
+        ),
+      );
+    }
+
+    if (builtSeries.isEmpty) {
+      return const SizedBox.shrink();
+    }
+
+    final primarySamples = builtSeries.first.samples;
+    final distances = computeCumulativeDistances(
+      mapPoints: widget.streams.mapPoints,
+      speedSamples: widget.streams.speed,
+      sampleCount: primarySamples.length,
+      totalDistanceMeters: widget.totalDistanceMeters,
+    );
+    final effectiveXMode =
+        widget.xAxisMode == StreamXAxisMode.distance && distances.isNotEmpty
+        ? StreamXAxisMode.distance
+        : StreamXAxisMode.time;
+    final xTicks = _buildXTickLabels(
+      mode: effectiveXMode,
+      samples: primarySamples,
+      distances: distances,
+      system: system,
+    );
 
     return Container(
       padding: const EdgeInsets.all(UIConstants.paddingStandard),
@@ -79,25 +127,32 @@ class _ActivityStreamChartState extends State<ActivityStreamChart> {
           Row(
             children: [
               Expanded(
-                child: Text(
-                  'Telemetry Streams',
-                  style: theme.textTheme.titleMedium?.copyWith(
-                    fontWeight: FontWeight.w700,
-                  ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      'Telemetry Streams',
+                      style: theme.textTheme.titleMedium?.copyWith(
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      'Tap metrics to overlay (up to 3)',
+                      style: theme.textTheme.bodySmall?.copyWith(
+                        color: theme.colorScheme.onSurfaceVariant,
+                        fontSize: AppThemeTokens.fontSizeCaption,
+                      ),
+                    ),
+                  ],
                 ),
               ),
-              if (activeSample != null)
-                _ScrubBadge(
-                  valueText: _formatMetricValue(
-                    metric,
-                    activeSample.value,
-                    system,
-                  ),
-                  timeText: activeSample.elapsedSeconds != null
-                      ? formatFeedDuration(activeSample.elapsedSeconds!)
-                      : '#${activeSample.index + 1}',
-                  accent: accent,
-                ),
+              const SizedBox(width: 8),
+              StreamXAxisModeToggle(
+                mode: widget.xAxisMode,
+                distanceAvailable: distances.isNotEmpty,
+                onChanged: widget.onXAxisModeChanged,
+              ),
             ],
           ),
           const SizedBox(height: UIConstants.paddingMedium),
@@ -106,51 +161,58 @@ class _ActivityStreamChartState extends State<ActivityStreamChart> {
             child: Row(
               children: [
                 for (final item in available) ...[
-                  _MetricChip(
-                    label: _metricLabel(item),
-                    selected: item == metric,
-                    accent: _metricColor(item, brand),
-                    onTap: () => widget.onSelectMetric(item),
+                  StreamMetricChip(
+                    label: streamMetricLabel(item),
+                    selected: activeMetrics.contains(item),
+                    accent: streamMetricColor(item, brand),
+                    onTap: () => widget.onToggleMetric(item),
                   ),
                   const SizedBox(width: UIConstants.paddingCompact),
                 ],
               ],
             ),
           ),
-          if (stats != null) ...[
-            const SizedBox(height: UIConstants.paddingMedium),
-            Row(
-              children: [
-                _SummaryStat(
-                  label: 'Min',
-                  value: _formatMetricValue(metric, stats.min, system),
-                ),
-                const SizedBox(width: UIConstants.paddingStandard),
-                _SummaryStat(
-                  label: 'Avg',
-                  value: _formatMetricValue(metric, stats.avg, system),
-                  accent: accent,
-                ),
-                const SizedBox(width: UIConstants.paddingStandard),
-                _SummaryStat(
-                  label: 'Max',
-                  value: _formatMetricValue(metric, stats.max, system),
-                ),
-              ],
+          const SizedBox(height: UIConstants.paddingMedium),
+          if (_scrubFraction != null)
+            StreamMultiScrubReadout(
+              xLabel: _formatScrubX(
+                fraction: _scrubFraction!,
+                mode: effectiveXMode,
+                samples: primarySamples,
+                distances: distances,
+                system: system,
+              ),
+              series: builtSeries,
+              fraction: _scrubFraction!,
+              system: system,
+            )
+          else
+            StreamMultiSeriesLegend(
+              series: builtSeries,
+              statsByMetric: statsByMetric,
+              system: system,
             ),
-          ],
           const SizedBox(height: UIConstants.paddingMedium),
           LayoutBuilder(
             builder: (context, constraints) {
               final width = constraints.maxWidth;
+              const leftAxis = ActivityStreamAreaPainter.leftAxisWidth;
+              final rightAxis = ActivityStreamAreaPainter.rightAxisWidthFor(
+                builtSeries.length,
+              );
+              final plotWidth = (width - leftAxis - rightAxis).clamp(
+                1.0,
+                double.infinity,
+              );
+
               void updateScrub(double dx) {
-                if (samples.length < 2 || width <= 0) {
+                if (primarySamples.length < 2 || width <= 0) {
                   return;
                 }
-                final fraction = (dx / width).clamp(0.0, 1.0);
-                final index = (fraction * (samples.length - 1)).round();
-                if (index != _scrubIndex) {
-                  setState(() => _scrubIndex = index);
+                final fraction = ((dx - leftAxis) / plotWidth).clamp(0.0, 1.0);
+                if (_scrubFraction == null ||
+                    (fraction - _scrubFraction!).abs() > 1e-4) {
+                  setState(() => _scrubFraction = fraction);
                 }
               }
 
@@ -161,26 +223,27 @@ class _ActivityStreamChartState extends State<ActivityStreamChart> {
                     updateScrub(details.localPosition.dx),
                 onHorizontalDragUpdate: (details) =>
                     updateScrub(details.localPosition.dx),
-                onHorizontalDragEnd: (_) => setState(() => _scrubIndex = null),
+                onHorizontalDragEnd: (_) =>
+                    setState(() => _scrubFraction = null),
                 onHorizontalDragCancel: () =>
-                    setState(() => _scrubIndex = null),
+                    setState(() => _scrubFraction = null),
                 child: SizedBox(
-                  height: 170,
+                  height: 204,
                   width: double.infinity,
                   child: CustomPaint(
                     painter: ActivityStreamAreaPainter(
-                      samples: samples,
-                      color: accent,
+                      series: builtSeries,
                       gridColor: brand.hairline,
-                      scrubIndex: _scrubIndex,
-                      invertY: metric == ActivityStreamMetric.pace,
+                      axisTextColor: theme.colorScheme.onSurfaceVariant,
+                      xTickLabels: xTicks,
+                      scrubFraction: _scrubFraction,
                     ),
                   ),
                 ),
               );
             },
           ),
-          const SizedBox(height: 6),
+          const SizedBox(height: 4),
           Text(
             'Touch or drag chart to inspect values',
             style: theme.textTheme.bodySmall?.copyWith(
@@ -193,50 +256,82 @@ class _ActivityStreamChartState extends State<ActivityStreamChart> {
     );
   }
 
-  static String _metricLabel(ActivityStreamMetric metric) {
-    return switch (metric) {
-      ActivityStreamMetric.elevation => 'Elevation',
-      ActivityStreamMetric.heartRate => 'Heart Rate',
-      ActivityStreamMetric.power => 'Power',
-      ActivityStreamMetric.speed => 'Speed',
-      ActivityStreamMetric.pace => 'Pace',
-      ActivityStreamMetric.cadence => 'Cadence',
-      ActivityStreamMetric.temperature => 'Temp',
-    };
+  static List<String> _buildXTickLabels({
+    required StreamXAxisMode mode,
+    required List<StreamSample> samples,
+    required List<double> distances,
+    required MeasurementSystem system,
+  }) {
+    if (samples.isEmpty) {
+      return const <String>[];
+    }
+    final labels = <String>[];
+    for (var i = 0; i <= 4; i++) {
+      final frac = i / 4.0;
+      if (mode == StreamXAxisMode.distance && distances.isNotEmpty) {
+        final idx = (frac * (distances.length - 1)).round().clamp(
+          0,
+          distances.length - 1,
+        );
+        labels.add(_formatDistanceTick(distances[idx], system, isLast: i == 4));
+      } else {
+        final idx = (frac * (samples.length - 1)).round().clamp(
+          0,
+          samples.length - 1,
+        );
+        final elapsed = samples[idx].elapsedSeconds;
+        labels.add(
+          elapsed != null
+              ? formatFeedDuration(elapsed)
+              : '#${samples[idx].index + 1}',
+        );
+      }
+    }
+    return labels;
   }
 
-  static Color _metricColor(ActivityStreamMetric metric, BrandColors brand) {
-    return switch (metric) {
-      ActivityStreamMetric.elevation => brand.brand,
-      ActivityStreamMetric.heartRate => brand.hr,
-      ActivityStreamMetric.power => brand.effort,
-      ActivityStreamMetric.speed => brand.info,
-      ActivityStreamMetric.pace => brand.info,
-      ActivityStreamMetric.cadence => brand.accent,
-      ActivityStreamMetric.temperature => brand.goal,
-    };
+  static String _formatDistanceTick(
+    double meters,
+    MeasurementSystem system, {
+    required bool isLast,
+  }) {
+    final unit = system == MeasurementSystem.imperial ? 'mi' : 'km';
+    final value = system == MeasurementSystem.imperial
+        ? UnitConversions.metersToMiles(meters)
+        : UnitConversions.metersToKilometers(meters);
+    final numText = value == 0
+        ? '0'
+        : value >= 10
+        ? value.toStringAsFixed(0)
+        : value.toStringAsFixed(1);
+    return isLast ? '$numText $unit' : numText;
   }
 
-  static String _formatMetricValue(
-    ActivityStreamMetric metric,
-    double value,
-    MeasurementSystem system,
-  ) {
-    return switch (metric) {
-      ActivityStreamMetric.elevation => formatFeedElevation(value, system),
-      ActivityStreamMetric.heartRate => '${value.round()} bpm',
-      ActivityStreamMetric.power => '${value.round()} W',
-      ActivityStreamMetric.speed => formatFeedSpeed(value, system),
-      ActivityStreamMetric.pace => formatFeedPace(value, system),
-      ActivityStreamMetric.cadence => '${value.round()} rpm',
-      ActivityStreamMetric.temperature =>
-        system == MeasurementSystem.imperial
-            ? '${(value * 9 / 5 + 32).toStringAsFixed(1)} °F'
-            : '${value.toStringAsFixed(1)} °C',
-    };
+  static String _formatScrubX({
+    required double fraction,
+    required StreamXAxisMode mode,
+    required List<StreamSample> samples,
+    required List<double> distances,
+    required MeasurementSystem system,
+  }) {
+    if (mode == StreamXAxisMode.distance && distances.isNotEmpty) {
+      final idx = (fraction * (distances.length - 1)).round().clamp(
+        0,
+        distances.length - 1,
+      );
+      return formatFeedDistance(distances[idx], system);
+    }
+    final idx = (fraction * (samples.length - 1)).round().clamp(
+      0,
+      samples.length - 1,
+    );
+    final elapsed = samples[idx].elapsedSeconds;
+    return elapsed != null
+        ? formatFeedDuration(elapsed)
+        : '#${samples[idx].index + 1}';
   }
 
-  static _StreamStats? _computeStats(
+  static StreamMetricStats? _computeStats(
     ActivityStreamMetric metric,
     List<StreamSample> samples,
   ) {
@@ -256,7 +351,7 @@ class _ActivityStreamChartState extends State<ActivityStreamChart> {
       if (v > max) max = v;
       sum += v;
     }
-    return _StreamStats(min: min, avg: sum / values.length, max: max);
+    return StreamMetricStats(min: min, avg: sum / values.length, max: max);
   }
 
   static List<StreamSample> _downsample(
@@ -270,120 +365,5 @@ class _ActivityStreamChartState extends State<ActivityStreamChart> {
     return <StreamSample>[
       for (var i = 0; i < maxPoints; i++) samples[(i * step).round()],
     ];
-  }
-}
-
-class _StreamStats {
-  const _StreamStats({required this.min, required this.avg, required this.max});
-
-  final double min;
-  final double avg;
-  final double max;
-}
-
-class _MetricChip extends StatelessWidget {
-  const _MetricChip({
-    required this.label,
-    required this.selected,
-    required this.accent,
-    required this.onTap,
-  });
-
-  final String label;
-  final bool selected;
-  final Color accent;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final brand = BrandColors.of(context);
-    return Material(
-      color: selected ? accent.withValues(alpha: 0.16) : Colors.transparent,
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(999),
-        side: BorderSide(color: selected ? accent : brand.hairline),
-      ),
-      child: InkWell(
-        borderRadius: BorderRadius.circular(999),
-        onTap: onTap,
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-          child: Text(
-            label,
-            style: theme.textTheme.labelMedium?.copyWith(
-              color: selected ? accent : theme.colorScheme.onSurfaceVariant,
-              fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-class _SummaryStat extends StatelessWidget {
-  const _SummaryStat({required this.label, required this.value, this.accent});
-
-  final String label;
-  final String value;
-  final Color? accent;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Text(
-          label,
-          style: theme.textTheme.labelSmall?.copyWith(
-            color: theme.colorScheme.onSurfaceVariant,
-          ),
-        ),
-        const SizedBox(height: 2),
-        Text(
-          value,
-          style: theme.textTheme.titleSmall?.copyWith(
-            fontWeight: FontWeight.w700,
-            color: accent ?? theme.colorScheme.onSurface,
-            fontFeatures: const <FontFeature>[FontFeature.tabularFigures()],
-          ),
-        ),
-      ],
-    );
-  }
-}
-
-class _ScrubBadge extends StatelessWidget {
-  const _ScrubBadge({
-    required this.valueText,
-    required this.timeText,
-    required this.accent,
-  });
-
-  final String valueText;
-  final String timeText;
-  final Color accent;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-      decoration: BoxDecoration(
-        color: accent.withValues(alpha: 0.14),
-        borderRadius: BorderRadius.circular(999),
-        border: Border.all(color: accent.withValues(alpha: 0.5)),
-      ),
-      child: Text(
-        '$valueText · $timeText',
-        style: theme.textTheme.labelSmall?.copyWith(
-          color: accent,
-          fontWeight: FontWeight.w700,
-          fontFeatures: const <FontFeature>[FontFeature.tabularFigures()],
-        ),
-      ),
-    );
   }
 }

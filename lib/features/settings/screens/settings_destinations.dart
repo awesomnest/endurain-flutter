@@ -19,6 +19,7 @@ class SettingsDestinations {
     required this.audioAnnouncements,
     required this.sensors,
     this.watch,
+    this.immich,
     required this.healthSync,
     required this.activityHistory,
     required this.deviceAccess,
@@ -36,6 +37,7 @@ class SettingsDestinations {
   final WidgetBuilder audioAnnouncements;
   final WidgetBuilder sensors;
   final WidgetBuilder? watch;
+  final WidgetBuilder? immich;
   final WidgetBuilder healthSync;
   final WidgetBuilder activityHistory;
   final WidgetBuilder deviceAccess;

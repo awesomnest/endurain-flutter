@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:endurain/features/feed/models/feed_json_helpers.dart';
 import 'package:endurain/features/feed/models/feed_models.dart';
 import 'package:flutter/foundation.dart';
@@ -16,6 +18,9 @@ enum ActivityStreamMetric {
   cadence,
   temperature,
 }
+
+/// Horizontal axis domain for the telemetry stream chart.
+enum StreamXAxisMode { time, distance }
 
 /// One sample in a numeric activity telemetry stream.
 @immutable
@@ -363,4 +368,96 @@ List<StreamSample> _parseNumericWaypoints(
     );
   }
   return List<StreamSample>.unmodifiable(samples);
+}
+
+/// Computes cumulative distance in meters for [sampleCount] evenly indexed
+/// telemetry samples, using:
+/// 1. Haversine distances along [mapPoints] (resampled to [sampleCount]), else
+/// 2. Speed integration (`speed * dt`) along [speedSamples] (resampled), else
+/// 3. Linear distribution `0 .. totalDistanceMeters`.
+List<double> computeCumulativeDistances({
+  required List<LatLng> mapPoints,
+  required List<StreamSample> speedSamples,
+  required int sampleCount,
+  required double? totalDistanceMeters,
+}) {
+  if (sampleCount <= 0) {
+    return const <double>[];
+  }
+  if (sampleCount == 1) {
+    return const <double>[0.0];
+  }
+
+  if (mapPoints.length >= 2) {
+    final cumulative = <double>[0.0];
+    var total = 0.0;
+    for (var i = 1; i < mapPoints.length; i++) {
+      total += _haversineMeters(mapPoints[i - 1], mapPoints[i]);
+      cumulative.add(total);
+    }
+    if (total > 0) {
+      return _resampleSeries(cumulative, sampleCount);
+    }
+  }
+
+  if (speedSamples.length >= 2) {
+    final cumulative = <double>[0.0];
+    var total = 0.0;
+    for (var i = 1; i < speedSamples.length; i++) {
+      final prev = speedSamples[i - 1];
+      final curr = speedSamples[i];
+      final dt =
+          (curr.elapsedSeconds != null &&
+              prev.elapsedSeconds != null &&
+              curr.elapsedSeconds! > prev.elapsedSeconds!)
+          ? (curr.elapsedSeconds! - prev.elapsedSeconds!)
+          : 1.0;
+      final avgSpeed = math.max(0.0, (prev.value + curr.value) * 0.5);
+      total += avgSpeed * dt;
+      cumulative.add(total);
+    }
+    if (total > 0) {
+      return _resampleSeries(cumulative, sampleCount);
+    }
+  }
+
+  if (totalDistanceMeters != null &&
+      totalDistanceMeters.isFinite &&
+      totalDistanceMeters > 0) {
+    return List<double>.unmodifiable(<double>[
+      for (var i = 0; i < sampleCount; i++)
+        totalDistanceMeters * i / (sampleCount - 1),
+    ]);
+  }
+
+  return const <double>[];
+}
+
+double _haversineMeters(LatLng a, LatLng b) {
+  const earthRadiusMeters = 6371000.0;
+  final dLat = (b.latitude - a.latitude) * math.pi / 180.0;
+  final dLon = (b.longitude - a.longitude) * math.pi / 180.0;
+  final lat1 = a.latitude * math.pi / 180.0;
+  final lat2 = b.latitude * math.pi / 180.0;
+  final sinLat = math.sin(dLat / 2.0);
+  final sinLon = math.sin(dLon / 2.0);
+  final h = sinLat * sinLat + math.cos(lat1) * math.cos(lat2) * sinLon * sinLon;
+  final c = 2.0 * math.atan2(math.sqrt(h), math.sqrt(math.max(0.0, 1.0 - h)));
+  return earthRadiusMeters * c;
+}
+
+List<double> _resampleSeries(List<double> source, int targetCount) {
+  if (source.length == targetCount) {
+    return List<double>.unmodifiable(source);
+  }
+  final maxSourceIndex = source.length - 1;
+  final result = <double>[];
+  for (var i = 0; i < targetCount; i++) {
+    final pos = (i / (targetCount - 1)) * maxSourceIndex;
+    final lower = pos.floor();
+    final upper = math.min(maxSourceIndex, lower + 1);
+    final t = pos - lower;
+    result.add(source[lower] + (source[upper] - source[lower]) * t);
+  }
+  return List<double>.unmodifiable(result);
 }

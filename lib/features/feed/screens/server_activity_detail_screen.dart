@@ -8,11 +8,14 @@ import 'package:endurain/core/services/platform/url_launcher_service.dart';
 import 'package:endurain/core/theme/brand_colors.dart';
 import 'package:endurain/core/utils/error_localizations.dart';
 import 'package:endurain/core/utils/platform_utils.dart';
+import 'package:endurain/features/feed/controllers/edit_activity_controller.dart';
 import 'package:endurain/features/feed/controllers/server_activity_detail_controller.dart';
 import 'package:endurain/features/feed/models/feed_models.dart';
+import 'package:endurain/features/feed/screens/edit_activity_screen.dart';
 import 'package:endurain/features/feed/widgets/activity_detail_header_card.dart';
 import 'package:endurain/features/feed/widgets/activity_detail_stats_section.dart';
 import 'package:endurain/features/feed/widgets/activity_laps_section.dart';
+import 'package:endurain/features/feed/widgets/activity_photos_section.dart';
 import 'package:endurain/features/feed/widgets/activity_stream_chart.dart';
 import 'package:endurain/features/feed/widgets/feed_status_cards.dart';
 import 'package:endurain/features/feed/widgets/interactive_activity_map.dart';
@@ -22,14 +25,25 @@ import 'package:endurain/shared/layout/readable_content.dart';
 import 'package:endurain/shared/state/owned_controllers.dart';
 import 'package:material_ui/material_ui.dart';
 
+/// Factory creating an [EditActivityController] for editing an owned activity.
+typedef FeedEditControllerFactory = EditActivityController Function(
+  ServerActivitySummary activity,
+);
+
+/// Result returned to `FeedScreen` when an activity was updated or deleted
+/// from [ServerActivityDetailScreen].
+enum ActivityDetailOutcome { updated, deleted }
+
 /// Rich server activity detail screen combining an interactive route map,
 /// activity header, full unit-aware metrics, Elevate training load & zones,
-/// interactive telemetry stream charts, laps table, and notes/device metadata.
+/// multi-overlay telemetry stream charts, activity & Immich photos, laps table,
+/// owner editing, and notes/device metadata.
 class ServerActivityDetailScreen extends StatefulWidget {
   const ServerActivityDetailScreen({
     super.key,
     this.controller,
     this.createController,
+    this.createEditController,
     this.mapSettingsRepository,
     this.urlLauncher = const UrlLauncherService(),
     this.tileServerUrlOverride,
@@ -41,6 +55,7 @@ class ServerActivityDetailScreen extends StatefulWidget {
 
   final ServerActivityDetailController? controller;
   final ServerActivityDetailController Function()? createController;
+  final FeedEditControllerFactory? createEditController;
   final MapSettingsRepository? mapSettingsRepository;
   final UrlLauncherService urlLauncher;
   final String? tileServerUrlOverride;
@@ -65,15 +80,63 @@ class _ServerActivityDetailScreenState extends State<ServerActivityDetailScreen>
     unawaited(_controller.load());
   }
 
+  Future<void> _openEditScreen(ServerActivitySummary summary) async {
+    final factory = widget.createEditController;
+    if (factory == null) {
+      return;
+    }
+    final result = await Navigator.of(context).push<EditActivityResult>(
+      MaterialPageRoute<EditActivityResult>(
+        builder: (_) =>
+            EditActivityScreen(createController: () => factory(summary)),
+      ),
+    );
+    if (!mounted || result == null) {
+      return;
+    }
+    if (result.deleted) {
+      Navigator.of(context).pop(ActivityDetailOutcome.deleted);
+      return;
+    }
+    if (result.updated != null) {
+      _controller.applyEditedSummary(result.updated!);
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     return AnimatedBuilder(
       animation: _controller,
       builder: (context, _) {
         final summary = _controller.summary;
-        return AdaptiveScaffold(
-          title: summary?.name ?? 'Activity',
-          body: _buildBody(context),
+        final canEdit =
+            summary != null &&
+            _controller.isOwner &&
+            widget.createEditController != null;
+
+        return PopScope<ActivityDetailOutcome>(
+          canPop: !_controller.hasChanges,
+          onPopInvokedWithResult: (didPop, _) {
+            if (!didPop && mounted) {
+              Navigator.of(context).pop(ActivityDetailOutcome.updated);
+            }
+          },
+          child: AdaptiveScaffold(
+            title: summary?.name ?? 'Activity',
+            actions: canEdit
+                ? <Widget>[
+                    IconButton(
+                      key: const ValueKey<String>(
+                        'activity-detail-edit-button',
+                      ),
+                      tooltip: 'Edit activity',
+                      icon: const Icon(Icons.edit_outlined),
+                      onPressed: () => unawaited(_openEditScreen(summary)),
+                    ),
+                  ]
+                : null,
+            body: _buildBody(context),
+          ),
         );
       },
     );
@@ -141,6 +204,10 @@ class _ServerActivityDetailScreenState extends State<ServerActivityDetailScreen>
         summary.mapThumbnailUrl != null &&
         summary.mapThumbnailUrl!.isNotEmpty;
     final deviceLabel = summary.deviceLabel;
+    final showPhotos =
+        _controller.isOwner ||
+        summary.media.isNotEmpty ||
+        _controller.immichPhotos.items.isNotEmpty;
 
     return <Widget>[
       if (_controller.error != null) ...[
@@ -188,9 +255,31 @@ class _ServerActivityDetailScreenState extends State<ServerActivityDetailScreen>
         const SizedBox(height: UIConstants.paddingMedium),
         ActivityStreamChart(
           streams: _controller.streams,
-          selectedMetric: _controller.selectedMetric,
-          onSelectMetric: _controller.selectMetric,
+          selectedMetrics: _controller.selectedMetrics,
+          onToggleMetric: _controller.toggleMetric,
+          xAxisMode: _controller.xAxisMode,
+          onXAxisModeChanged: _controller.setXAxisMode,
+          totalDistanceMeters: summary.distance > 0
+              ? summary.distance.toDouble()
+              : null,
           measurementSystem: widget.measurementSystem,
+        ),
+      ],
+      if (showPhotos) ...[
+        const SizedBox(height: UIConstants.paddingMedium),
+        ActivityPhotosSection(
+          media: summary.media,
+          immichPhotos: _controller.immichPhotos,
+          isOwner: _controller.isOwner,
+          isUploading: _controller.isUploadingPhotos,
+          errorMessage: _controller.photoActionError,
+          onAddPhotos: _controller.isOwner
+              ? () => unawaited(_controller.pickAndUploadPhotos())
+              : null,
+          onDeleteMedia: _controller.isOwner ? _controller.deleteMedia : null,
+          onImportImmichPhoto: _controller.isOwner
+              ? _controller.importImmichPhoto
+              : null,
         ),
       ],
       if (_controller.laps.isNotEmpty && !summary.hideLaps) ...[

@@ -44,6 +44,7 @@ class FeedScreen extends StatefulWidget {
     this.controller,
     this.createController,
     this.createDetailController,
+    this.createEditController,
     this.detailBuilder,
     this.mapSettingsRepository,
     this.urlLauncher = const UrlLauncherService(),
@@ -60,6 +61,7 @@ class FeedScreen extends StatefulWidget {
   final ActivityFeedController? controller;
   final ActivityFeedController Function()? createController;
   final FeedDetailControllerFactory? createDetailController;
+  final FeedEditControllerFactory? createEditController;
   final FeedDetailScreenBuilder? detailBuilder;
   final MapSettingsRepository? mapSettingsRepository;
   final UrlLauncherService urlLauncher;
@@ -127,7 +129,7 @@ class _FeedScreenState extends State<FeedScreen> with OwnedControllers {
     }
   }
 
-  void _openActivityDetail(ServerActivitySummary activity) {
+  Future<void> _openActivityDetail(ServerActivitySummary activity) async {
     Widget? destination;
     if (widget.detailBuilder != null) {
       destination = widget.detailBuilder!(context, activity);
@@ -137,6 +139,7 @@ class _FeedScreenState extends State<FeedScreen> with OwnedControllers {
           activity.id,
           initialSummary: activity,
         ),
+        createEditController: widget.createEditController,
         mapSettingsRepository: widget.mapSettingsRepository,
         urlLauncher: widget.urlLauncher,
         measurementSystem: widget.measurementSystem,
@@ -145,8 +148,16 @@ class _FeedScreenState extends State<FeedScreen> with OwnedControllers {
     if (destination == null) {
       return;
     }
-    Navigator.of(context)
-        .push<void>(MaterialPageRoute<void>(builder: (_) => destination!));
+    final outcome = await Navigator.of(context).push<ActivityDetailOutcome>(
+      MaterialPageRoute<ActivityDetailOutcome>(builder: (_) => destination!),
+    );
+    if (!mounted) {
+      return;
+    }
+    if (outcome == ActivityDetailOutcome.updated ||
+        outcome == ActivityDetailOutcome.deleted) {
+      unawaited(_controller?.refresh());
+    }
   }
 
   @override

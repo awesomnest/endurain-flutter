@@ -5,12 +5,15 @@ import android.content.Intent
 import android.os.Bundle
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.ActivityResultLauncher
+import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import com.endurain.endurain.activity.ActivityRecorderChannel
 import com.endurain.endurain.activity.NotificationPermissionGate
 import com.endurain.endurain.health.HealthBackgroundSyncChannel
 import com.endurain.endurain.health.HealthBackgroundSyncRunner
 import com.endurain.endurain.health.HealthBackgroundSyncWorker
+import com.endurain.endurain.media.MediaPickerChannel
+import com.endurain.endurain.media.MediaPickerGate
 import com.endurain.endurain.share.SharedFileChannel
 import com.endurain.endurain.updates.AppUpdaterChannel
 import com.endurain.endurain.watch.WatchInbox
@@ -27,6 +30,7 @@ class MainActivity : FlutterFragmentActivity() {
     private var healthBackgroundSyncChannel: HealthBackgroundSyncChannel? = null
     private var sharedFileChannel: SharedFileChannel? = null
     private var appUpdaterChannel: AppUpdaterChannel? = null
+    private var mediaPickerChannel: MediaPickerChannel? = null
 
     /**
      * Asks for the Android 13+ notification permission when Dart requests it
@@ -50,6 +54,19 @@ class MainActivity : FlutterFragmentActivity() {
     private val notificationPermissionLauncher: ActivityResultLauncher<String> =
         registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
             notificationPermissionGate.onResult(granted)
+        }
+
+    private val mediaPickerGate: MediaPickerGate = MediaPickerGate(
+        launch = {
+            mediaPickerLauncher.launch(
+                PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly),
+            )
+        },
+    )
+
+    private val mediaPickerLauncher: ActivityResultLauncher<PickVisualMediaRequest> =
+        registerForActivityResult(ActivityResultContracts.PickMultipleVisualMedia(10)) { uris ->
+            mediaPickerGate.onResult(uris)
         }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -105,6 +122,12 @@ class MainActivity : FlutterFragmentActivity() {
         appUpdaterChannel = AppUpdaterChannel(this).also {
             it.register(flutterEngine.dartExecutor.binaryMessenger)
         }
+        mediaPickerChannel = MediaPickerChannel(
+            applicationContext,
+            gate = mediaPickerGate,
+        ).also {
+            it.register(flutterEngine.dartExecutor.binaryMessenger)
+        }
     }
 
     override fun cleanUpFlutterEngine(flutterEngine: FlutterEngine) {
@@ -127,6 +150,8 @@ class MainActivity : FlutterFragmentActivity() {
         sharedFileChannel = null
         appUpdaterChannel?.unregister()
         appUpdaterChannel = null
+        mediaPickerChannel?.unregister()
+        mediaPickerChannel = null
         super.cleanUpFlutterEngine(flutterEngine)
     }
 

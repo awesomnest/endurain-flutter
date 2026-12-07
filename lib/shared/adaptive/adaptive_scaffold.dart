@@ -9,6 +9,7 @@ class AdaptiveScaffold extends StatelessWidget {
     this.title,
     required this.body,
     this.leading,
+    this.actions,
     this.floatingActionButton,
     this.safeArea = true,
   });
@@ -16,6 +17,7 @@ class AdaptiveScaffold extends StatelessWidget {
   final String? title;
   final Widget body;
   final Widget? leading;
+  final List<Widget>? actions;
   final Widget? floatingActionButton;
   final bool safeArea;
 
@@ -28,25 +30,31 @@ class AdaptiveScaffold extends StatelessWidget {
     // bottomNavigationBar is present, so a plain body would otherwise render
     // under the transparent status bar / gesture navigation bar.
     final content = safeArea ? SafeArea(child: body) : body;
+    final hasActions = actions != null && actions!.isNotEmpty;
+    final hasBar = title != null || leading != null || hasActions;
 
     if (PlatformUtils.isApplePlatform) {
       return CupertinoPageScaffold(
-        navigationBar: title == null && leading == null
+        navigationBar: !hasBar
             ? null
             : CupertinoNavigationBar(
                 middle: title == null ? null : Text(title!),
                 leading: leading,
+                trailing: hasActions
+                    ? Row(mainAxisSize: MainAxisSize.min, children: actions!)
+                    : null,
               ),
         child: _withFloatingActionButton(content),
       );
     }
 
     return Scaffold(
-      appBar: title == null && leading == null
+      appBar: !hasBar
           ? null
           : AppBar(
               title: title == null ? null : Text(title!),
               leading: leading,
+              actions: actions,
             ),
       body: _withFloatingActionButton(content),
     );

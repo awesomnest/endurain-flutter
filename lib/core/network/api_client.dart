@@ -8,8 +8,8 @@ import 'package:endurain/core/config/app_config.dart';
 import 'package:endurain/core/constants/api_constants.dart';
 import 'package:endurain/core/diagnostics/diagnostics_service.dart';
 import 'package:endurain/core/models/app_exception.dart';
-import 'package:endurain/core/models/auth_session.dart';
 import 'package:endurain/core/network/api_response.dart';
+import 'package:endurain/core/network/api_session_authorizer.dart';
 import 'package:endurain/core/network/base_http_client.dart';
 import 'package:endurain/core/network/http_diagnostics.dart';
 import 'package:endurain/core/services/platform/multipart_upload_adapter.dart';
@@ -26,9 +26,9 @@ import 'package:http/http.dart' as http;
 /// wrong account after a session change.
 ///
 /// Two request families share this machinery:
-/// - authenticated JSON verbs ([getJsonObject], [getJson], [postJsonObject])
-///   for the server-sync endpoints, and
-/// - multipart [uploadFile] for activity GPX uploads.
+/// - authenticated JSON verbs ([getJsonObject], [getJson], [postJsonObject],
+///   [putJsonObject], [patchJsonObject], [delete]) for server endpoints, and
+/// - multipart [uploadFile] for activity GPX and media uploads.
 ///
 /// The unauthenticated auth/SSO/server-settings calls that first establish a
 /// session use [BaseHttpClient] directly instead.
@@ -49,18 +49,21 @@ class ApiClient {
           storage: storage ?? SecureStorageService(),
           config: config,
         );
-    _sessionStore = resolvedStore;
-    _authService =
+    final resolvedAuthService =
         authService ??
         AuthService(sessionStore: resolvedStore, storage: storage);
+    _authorizer = ApiSessionAuthorizer(
+      sessionStore: resolvedStore,
+      authService: resolvedAuthService,
+      config: config,
+    );
     _baseClient = baseClient ?? BaseHttpClient(diagnostics: _diagnostics);
     _uploadTimeout = uploadTimeout ?? ApiConstants.defaultUploadTimeout;
     _uploadAdapter = uploadAdapter ?? HttpMultipartUploadAdapter();
     _config = config;
   }
 
-  late final AuthSessionStore _sessionStore;
-  late final AuthService _authService;
+  late final ApiSessionAuthorizer _authorizer;
   late final BaseHttpClient _baseClient;
   late final MultipartUploadAdapter _uploadAdapter;
   late final Duration _uploadTimeout;
@@ -125,7 +128,7 @@ class ApiClient {
     String? expectedOrigin,
     String? expectedProfileId,
   }) async {
-    final session = await _getValidSession(
+    final session = await _authorizer.getValidSession(
       expectedOrigin: expectedOrigin,
       expectedProfileId: expectedProfileId,
     );
@@ -159,7 +162,7 @@ class ApiClient {
 
     if (response.statusCode == 401) {
       await response.stream.drain<void>();
-      final refreshedSession = await _refreshSessionAfter401(
+      final refreshedSession = await _authorizer.refreshSessionAfter401(
         serverUrl: serverUrl,
         expectedOrigin: expectedOrigin,
         expectedProfileId: expectedProfileId,
@@ -274,6 +277,25 @@ class ApiClient {
     expectedProfileId: expectedProfileId,
   );
 
+  /// Sends an authenticated `PATCH` with a JSON [body] and optional
+  /// [extraHeaders] (such as `If-Match`) and returns the decoded JSON object.
+  Future<Map<String, dynamic>> patchJsonObject(
+    String endpoint, {
+    Map<String, dynamic>? body,
+    Map<String, String>? extraHeaders,
+    required AppErrorCode failureCode,
+    String? expectedOrigin,
+    String? expectedProfileId,
+  }) => _sendJsonForObject(
+    'PATCH',
+    endpoint,
+    body: body,
+    extraHeaders: extraHeaders,
+    failureCode: failureCode,
+    expectedOrigin: expectedOrigin,
+    expectedProfileId: expectedProfileId,
+  );
+
   /// Sends an authenticated `DELETE` and verifies a `2xx` status (e.g. `204`).
   Future<void> delete(
     String endpoint, {
@@ -354,7 +376,7 @@ class ApiClient {
     String? expectedOrigin,
     String? expectedProfileId,
   }) async {
-    final session = await _getValidSession(
+    final session = await _authorizer.getValidSession(
       expectedOrigin: expectedOrigin,
       expectedProfileId: expectedProfileId,
     );
@@ -374,7 +396,7 @@ class ApiClient {
       return response;
     }
 
-    final refreshed = await _refreshSessionAfter401(
+    final refreshed = await _authorizer.refreshSessionAfter401(
       serverUrl: serverUrl,
       expectedOrigin: expectedOrigin,
       expectedProfileId: expectedProfileId,
@@ -393,106 +415,5 @@ class ApiClient {
 
   Map<String, String> _authHeaders(String token, [Map<String, String>? extra]) {
     return {ApiConstants.authorizationHeader: 'Bearer $token', ...?extra};
-  }
-
-  /// Refreshes the session after a `401`, returning the refreshed session when
-  /// it still matches the expected profile and origin.
-  ///
-  /// Throws [AppErrorCode.transientAuthUnavailable] when the refresh could not
-  /// complete but the profile's session is still present (retryable), or
-  /// [AppErrorCode.sessionExpired] when the session is gone or no longer
-  /// matches (terminal).
-  Future<AuthSession> _refreshSessionAfter401({
-    required String serverUrl,
-    String? expectedOrigin,
-    String? expectedProfileId,
-  }) async {
-    final refreshed = await _authService.refreshToken();
-    if (!refreshed) {
-      final retainedSession = await _sessionStore.readSession();
-      if (_matchesExpectedProfile(
-        retainedSession,
-        expectedOrigin: expectedOrigin,
-        expectedProfileId: expectedProfileId,
-      )) {
-        // The refresh could not complete (transient network/server issue) but
-        // the session for this profile is still present. Signal a retryable
-        // condition rather than a terminal session-expired error.
-        throw const AppException(AppErrorCode.transientAuthUnavailable);
-      }
-      throw const AppException(AppErrorCode.sessionExpired);
-    }
-
-    final refreshedSession = await _sessionStore.readSession();
-    if (!_matchesExpectedProfile(
-          refreshedSession,
-          expectedOrigin: expectedOrigin,
-          expectedProfileId: expectedProfileId,
-        ) ||
-        refreshedSession!.origin != serverUrl ||
-        refreshedSession.accessToken.isEmpty) {
-      throw const AppException(AppErrorCode.sessionExpired);
-    }
-    return refreshedSession;
-  }
-
-  Future<AuthSession> _getValidSession({
-    String? expectedOrigin,
-    String? expectedProfileId,
-  }) async {
-    var session = await _sessionStore.readSession();
-    if (!_matchesExpectedProfile(
-      session,
-      expectedOrigin: expectedOrigin,
-      expectedProfileId: expectedProfileId,
-    )) {
-      throw const AppException(AppErrorCode.notAuthenticated);
-    }
-
-    if (DateTime.now()
-        .toUtc()
-        .add(const Duration(minutes: 2))
-        .isAfter(session!.accessTokenExpiresAt)) {
-      final refreshed = await _authService.refreshToken();
-      session = await _sessionStore.readSession();
-      if (!_matchesExpectedProfile(
-        session,
-        expectedOrigin: expectedOrigin,
-        expectedProfileId: expectedProfileId,
-      )) {
-        throw const AppException(AppErrorCode.sessionExpired);
-      }
-      if (!refreshed) {
-        // Token expiring soon and the proactive refresh failed transiently;
-        // the session is retained, so surface a retryable error.
-        throw const AppException(AppErrorCode.transientAuthUnavailable);
-      }
-    }
-
-    if (session!.accessToken.isEmpty) {
-      throw const AppException(AppErrorCode.notAuthenticated);
-    }
-    return session;
-  }
-
-  bool _matchesExpectedProfile(
-    AuthSession? session, {
-    String? expectedOrigin,
-    String? expectedProfileId,
-  }) {
-    if (session == null) {
-      return false;
-    }
-    if (expectedProfileId != null && session.profileId != expectedProfileId) {
-      return false;
-    }
-    if (expectedOrigin == null) {
-      return true;
-    }
-    final normalizedExpected = ServerUrlResolver.normalize(
-      expectedOrigin,
-      config: _config,
-    );
-    return session.origin == normalizedExpected;
   }
 }
