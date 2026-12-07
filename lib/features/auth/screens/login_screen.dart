@@ -17,6 +17,7 @@ import 'package:endurain/l10n/app_localizations.dart';
 import 'package:endurain/shared/adaptive/adaptive.dart';
 import 'package:endurain/shared/layout/readable_content.dart';
 import 'package:endurain/shared/state/owned_controllers.dart';
+import 'package:endurain/shared/widgets/tadej_brand_logo.dart';
 import 'package:flutter_svg/flutter_svg.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -334,16 +335,7 @@ class _LoginScreenState extends State<LoginScreen> with OwnedControllers {
                   padding: readableContentPadding(context),
                   children: [
                     const SizedBox(height: 40),
-                    Center(
-                      child: Image.asset(
-                        MediaQuery.platformBrightnessOf(context) ==
-                                Brightness.dark
-                            ? 'assets/logo/brand_logo_dark_theme.png'
-                            : 'assets/logo/brand_logo_light_theme.png',
-                        width: 120,
-                        height: 120,
-                      ),
-                    ),
+                    const Center(child: TadejBrandLogo(iconSize: 64)),
                     const SizedBox(height: 40),
                     if (_controller.showMfaInput)
                       MfaStep(

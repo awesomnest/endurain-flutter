@@ -13,6 +13,7 @@ class AdaptiveApp extends StatelessWidget {
     required this.title,
     required this.home,
     this.locale,
+    this.themeMode = ThemeMode.system,
   }) : routerConfig = null;
 
   /// Hosts a declarative [routerConfig] (e.g. a `GoRouter`) so the app gets
@@ -22,6 +23,7 @@ class AdaptiveApp extends StatelessWidget {
     required this.title,
     required this.routerConfig,
     this.locale,
+    this.themeMode = ThemeMode.system,
   }) : home = null;
 
   final String title;
@@ -33,10 +35,22 @@ class AdaptiveApp extends StatelessWidget {
   /// underlying app widget, so any Portuguese variant maps to `pt-PT`.
   final Locale? locale;
 
-  /// Applies the app's Material and Cupertino themes for the current platform
-  /// brightness, so widgets of either design system resolve their own theme.
-  static Widget _cupertinoBuilder(BuildContext context, Widget? child) {
-    final isDark = MediaQuery.platformBrightnessOf(context) == Brightness.dark;
+  /// The active appearance preference (`system`, `light`, or `dark`).
+  final ThemeMode themeMode;
+
+  bool _resolveIsDark(BuildContext context) {
+    return switch (themeMode) {
+      ThemeMode.dark => true,
+      ThemeMode.light => false,
+      ThemeMode.system =>
+        MediaQuery.platformBrightnessOf(context) == Brightness.dark,
+    };
+  }
+
+  /// Applies the app's Material and Cupertino themes for the resolved
+  /// brightness, so widgets of either design system honor [themeMode].
+  Widget _cupertinoBuilder(BuildContext context, Widget? child) {
+    final isDark = _resolveIsDark(context);
     return Theme(
       data: isDark ? AppTheme.darkTheme : AppTheme.lightTheme,
       child: CupertinoTheme(
@@ -58,7 +72,9 @@ class AdaptiveApp extends StatelessWidget {
       return router != null
           ? CupertinoApp.router(
               title: title,
-              theme: AppTheme.cupertinoLightTheme,
+              theme: themeMode == ThemeMode.dark
+                  ? AppTheme.cupertinoDarkTheme
+                  : AppTheme.cupertinoLightTheme,
               builder: _cupertinoBuilder,
               locale: locale,
               localizationsDelegates: appLocalizationsDelegates,
@@ -68,7 +84,9 @@ class AdaptiveApp extends StatelessWidget {
             )
           : CupertinoApp(
               title: title,
-              theme: AppTheme.cupertinoLightTheme,
+              theme: themeMode == ThemeMode.dark
+                  ? AppTheme.cupertinoDarkTheme
+                  : AppTheme.cupertinoLightTheme,
               builder: _cupertinoBuilder,
               locale: locale,
               localizationsDelegates: appLocalizationsDelegates,
@@ -82,7 +100,7 @@ class AdaptiveApp extends StatelessWidget {
             title: title,
             theme: AppTheme.lightTheme,
             darkTheme: AppTheme.darkTheme,
-            themeMode: ThemeMode.system,
+            themeMode: themeMode,
             locale: locale,
             localizationsDelegates: appLocalizationsDelegates,
             supportedLocales: appSupportedLocales,
@@ -93,7 +111,7 @@ class AdaptiveApp extends StatelessWidget {
             title: title,
             theme: AppTheme.lightTheme,
             darkTheme: AppTheme.darkTheme,
-            themeMode: ThemeMode.system,
+            themeMode: themeMode,
             locale: locale,
             localizationsDelegates: appLocalizationsDelegates,
             supportedLocales: appSupportedLocales,

@@ -4,18 +4,20 @@ import 'package:endurain/core/theme/app_theme_tokens.dart';
 import 'package:endurain/core/theme/brand_colors.dart';
 import 'package:material_ui/material_ui.dart';
 
-/// Builds the Material and Cupertino themes from the Endurain brand tokens.
+/// Builds the Material and Cupertino themes from the tadej brand tokens.
 ///
 /// Colors, radii and typography are derived from [AppThemeTokens] — the single
-/// in-repo source of truth for the Endurain brand tokens. Most chrome reads
-/// from the `ColorScheme` semantic roles (so it flips automatically in dark
-/// mode); data/metric accents come from the [BrandColors] theme extension.
+/// in-repo source of truth for the tadej brand palette (Midnight Navy
+/// `#111827`, Maillot Jaune `#FACC15`, and Maglia Rosa `#EC4899`). Most chrome
+/// reads from the `ColorScheme` semantic roles so it flips automatically in
+/// dark mode; data/metric accents come from the [BrandColors] theme extension.
 class AppTheme {
   // Material themes for Android
   static ThemeData get lightTheme => _materialTheme(
     colorScheme: _lightColorScheme,
     brandColors: BrandColors.light,
     cardColor: AppThemeTokens.lightCard,
+    elevatedSurfaceColor: AppThemeTokens.lightCard,
     hairline: AppThemeTokens.hairlineLight,
   );
 
@@ -23,11 +25,13 @@ class AppTheme {
     colorScheme: _darkColorScheme,
     brandColors: BrandColors.dark,
     cardColor: AppThemeTokens.darkCard,
+    elevatedSurfaceColor: AppThemeTokens.darkElevatedSurface,
     hairline: AppThemeTokens.hairlineDark,
   );
 
-  /// Light scheme pinned to the brand semantic layer, derived from the teal
-  /// seed so the secondary/tertiary ramps stay harmonious.
+  /// Light scheme anchored on Midnight Navy `#111827` primary for crisp
+  /// contrast, with Maillot Jaune container accents and Maglia Rosa `#EC4899`
+  /// secondary highlights.
   static final ColorScheme _lightColorScheme =
       ColorScheme.fromSeed(
         seedColor: AppThemeTokens.primarySeed,
@@ -35,14 +39,18 @@ class AppTheme {
       ).copyWith(
         primary: AppThemeTokens.brandMid,
         onPrimary: Colors.white,
-        secondary: AppThemeTokens.brandMid,
+        primaryContainer: AppThemeTokens.brandLight,
+        onPrimaryContainer: AppThemeTokens.brandMid,
+        secondary: AppThemeTokens.brandPink,
         onSecondary: Colors.white,
-        secondaryContainer: AppThemeTokens.brandLight,
-        onSecondaryContainer: AppThemeTokens.brandMid,
+        secondaryContainer: AppThemeTokens.brandPinkLightSurface,
+        onSecondaryContainer: AppThemeTokens.brandPinkLightForeground,
+        tertiary: AppThemeTokens.brand,
+        onTertiary: Colors.white,
         surface: AppThemeTokens.lightBackground,
         onSurface: AppThemeTokens.ink,
         onSurfaceVariant: AppThemeTokens.activityOtherText,
-        // Cards/dialogs/sheets are white on the warm page background.
+        // Cards/dialogs/sheets stay crisp white on the light slate scaffold.
         surfaceContainerLowest: AppThemeTokens.lightCard,
         surfaceContainerLow: AppThemeTokens.lightCard,
         surfaceContainer: AppThemeTokens.lightCard,
@@ -50,31 +58,40 @@ class AppTheme {
         surfaceContainerHighest: AppThemeTokens.lightCard,
         error: AppThemeTokens.activityRunningText,
         onError: Colors.white,
+        outline: AppThemeTokens.hairlineLight,
         outlineVariant: AppThemeTokens.hairlineLight,
       );
 
+  /// Dark scheme built on `#0B1120` scaffold, `#111827` cards, `#1F2937`
+  /// elevated surfaces, `#374151` outlines, Maillot Jaune `#FACC15` primary,
+  /// and Maglia Rosa `#EC4899` secondary.
   static final ColorScheme _darkColorScheme =
       ColorScheme.fromSeed(
         seedColor: AppThemeTokens.primarySeed,
         brightness: Brightness.dark,
       ).copyWith(
         primary: AppThemeTokens.brandDarkForeground,
-        onPrimary: AppThemeTokens.brandDarkSurface,
-        secondary: AppThemeTokens.brandDarkForeground,
-        onSecondary: AppThemeTokens.brandDarkSurface,
-        secondaryContainer: AppThemeTokens.brandDarkSurface,
-        onSecondaryContainer: AppThemeTokens.brandDarkForeground,
+        onPrimary: AppThemeTokens.brandMid,
+        primaryContainer: AppThemeTokens.darkElevatedSurface,
+        onPrimaryContainer: AppThemeTokens.brandDarkForeground,
+        secondary: AppThemeTokens.brandPink,
+        onSecondary: Colors.white,
+        secondaryContainer: AppThemeTokens.brandPinkDarkSurface,
+        onSecondaryContainer: AppThemeTokens.brandPinkDarkForeground,
+        tertiary: AppThemeTokens.brandPink,
+        onTertiary: Colors.white,
         surface: AppThemeTokens.darkBackground,
         onSurface: AppThemeTokens.darkForeground,
         onSurfaceVariant: AppThemeTokens.darkMutedForeground,
-        // Transient surfaces sit one step above the dark page background.
+        // Cards sit at #111827; elevated transient containers step to #1F2937.
         surfaceContainerLowest: AppThemeTokens.darkCard,
         surfaceContainerLow: AppThemeTokens.darkCard,
         surfaceContainer: AppThemeTokens.darkCard,
-        surfaceContainerHigh: AppThemeTokens.darkCard,
-        surfaceContainerHighest: AppThemeTokens.darkCard,
+        surfaceContainerHigh: AppThemeTokens.darkElevatedSurface,
+        surfaceContainerHighest: AppThemeTokens.darkElevatedSurface,
         error: AppThemeTokens.destructive,
         onError: Colors.white,
+        outline: AppThemeTokens.darkOutline,
         outlineVariant: AppThemeTokens.hairlineDark,
       );
 
@@ -82,6 +99,7 @@ class AppTheme {
     required ColorScheme colorScheme,
     required BrandColors brandColors,
     required Color cardColor,
+    required Color elevatedSurfaceColor,
     required Color hairline,
   }) {
     final textTheme = _textTheme(colorScheme);
@@ -98,6 +116,7 @@ class AppTheme {
         elevation: UIConstants.elevationNone,
         scrolledUnderElevation: UIConstants.elevationNone,
         backgroundColor: colorScheme.surface,
+        foregroundColor: colorScheme.onSurface,
         surfaceTintColor: Colors.transparent,
       ),
       // Cards use a hairline border instead of elevation.
@@ -118,27 +137,57 @@ class AppTheme {
         thickness: AppThemeTokens.hairlineWidth,
         space: AppThemeTokens.hairlineWidth,
       ),
-      // Transient surfaces keep subtle elevation for depth cues, but match the
-      // card color and drop the surface tint to stay on-brand.
+      // Transient surfaces keep subtle elevation for depth cues and drop the
+      // Material surface tint to stay on-brand.
       dialogTheme: DialogThemeData(
-        backgroundColor: cardColor,
+        backgroundColor: elevatedSurfaceColor,
         surfaceTintColor: Colors.transparent,
         elevation: UIConstants.elevationTransient,
       ),
       bottomSheetTheme: BottomSheetThemeData(
-        backgroundColor: cardColor,
+        backgroundColor: elevatedSurfaceColor,
         surfaceTintColor: Colors.transparent,
         elevation: UIConstants.elevationTransient,
       ),
       popupMenuTheme: PopupMenuThemeData(
-        color: cardColor,
+        color: elevatedSurfaceColor,
         surfaceTintColor: Colors.transparent,
         elevation: UIConstants.elevationTransient,
       ),
       navigationBarTheme: NavigationBarThemeData(
         backgroundColor: cardColor,
+        indicatorColor: colorScheme.primaryContainer,
         surfaceTintColor: Colors.transparent,
         elevation: UIConstants.elevationNone,
+      ),
+      bottomNavigationBarTheme: BottomNavigationBarThemeData(
+        backgroundColor: cardColor,
+        selectedItemColor: colorScheme.primary,
+        unselectedItemColor: colorScheme.onSurfaceVariant,
+        elevation: UIConstants.elevationNone,
+        type: BottomNavigationBarType.fixed,
+      ),
+      floatingActionButtonTheme: FloatingActionButtonThemeData(
+        backgroundColor: colorScheme.primary,
+        foregroundColor: colorScheme.onPrimary,
+      ),
+      chipTheme: ChipThemeData(
+        backgroundColor: cardColor,
+        selectedColor: colorScheme.primaryContainer,
+        side: BorderSide(color: hairline, width: AppThemeTokens.hairlineWidth),
+        labelStyle: textTheme.bodySmall?.copyWith(color: colorScheme.onSurface),
+      ),
+      segmentedButtonTheme: SegmentedButtonThemeData(
+        style: SegmentedButton.styleFrom(
+          backgroundColor: cardColor,
+          foregroundColor: colorScheme.onSurface,
+          selectedBackgroundColor: colorScheme.primaryContainer,
+          selectedForegroundColor: colorScheme.onPrimaryContainer,
+          side: BorderSide(
+            color: hairline,
+            width: AppThemeTokens.hairlineWidth,
+          ),
+        ),
       ),
       inputDecorationTheme: InputDecorationTheme(
         border: OutlineInputBorder(

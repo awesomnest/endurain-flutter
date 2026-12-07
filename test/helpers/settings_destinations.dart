@@ -7,6 +7,7 @@ import 'package:flutter/widgets.dart';
 /// Pass the entries a test cares about to replace them.
 SettingsDestinations placeholderSettingsDestinations({
   WidgetBuilder? serverSettings,
+  WidgetBuilder? appearance,
   WidgetBuilder? language,
   WidgetBuilder? units,
   WidgetBuilder? tileServer,
@@ -23,6 +24,7 @@ SettingsDestinations placeholderSettingsDestinations({
   Widget placeholder(BuildContext context) => const SizedBox();
   return SettingsDestinations(
     serverSettings: serverSettings ?? placeholder,
+    appearance: appearance ?? placeholder,
     language: language ?? placeholder,
     units: units ?? placeholder,
     tileServer: tileServer ?? placeholder,

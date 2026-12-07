@@ -174,7 +174,7 @@ class _AnalyticsScreenState extends State<AnalyticsScreen>
                 key: ValueKey<String>('analytics-sport-${filter.apiValue}'),
                 label: formatSportLabel(filter.apiValue),
                 selected: _controller.sportFilter == filter,
-                accentColor: brand.info,
+                accentColor: brand.accent,
                 onTap: () => unawaited(_controller.setSportFilter(filter)),
               ),
             ),

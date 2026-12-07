@@ -24,6 +24,7 @@ import 'package:endurain/features/sensors/screens/sensor_settings_screen.dart';
 import 'package:endurain/features/settings/controllers/settings_controller.dart';
 import 'package:endurain/features/settings/models/bluetooth_access_state.dart';
 import 'package:endurain/features/settings/repositories/server_settings_repository.dart';
+import 'package:endurain/features/settings/screens/appearance_settings_screen.dart';
 import 'package:endurain/features/settings/screens/device_access_screen.dart';
 import 'package:endurain/features/settings/screens/diagnostics_screen.dart';
 import 'package:endurain/features/settings/screens/language_settings_screen.dart';
@@ -97,6 +98,7 @@ class AppScreens {
     return SettingsScreen(
       destinations: _settingsDestinations(onLogout),
       localeController: infra.localeController,
+      themeModeController: infra.themeModeController,
       urlLauncherService: infra.urlLauncher,
       healthSyncEnabled: _services.config.healthSyncEnabled,
       isGuest: isGuest,
@@ -196,6 +198,8 @@ class AppScreens {
                 ),
               ),
       ),
+      appearance: (context) =>
+          AppearanceSettingsScreen(controller: infra.themeModeController),
       language: (context) =>
           LanguageSettingsScreen(localeController: infra.localeController),
       units: (context) =>

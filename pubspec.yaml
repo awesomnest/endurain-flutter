@@ -154,7 +154,7 @@ flutter_launcher_icons:
   android: true
   ios: true
   image_path: "assets/logo/brand_logo_light_theme.png"
-  adaptive_icon_background: "#19AB88"
+  adaptive_icon_background: "#111827"
   # Transparent-background glyph; the opaque square would turn the Android 13+
   # themed icon into a solid tile. Regenerating also writes
   # ic_launcher_monochrome (white silhouette) for the themed icon.

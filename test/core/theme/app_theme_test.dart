@@ -7,19 +7,25 @@ import 'package:material_ui/material_ui.dart';
 
 void main() {
   group('AppTheme Material', () {
-    test('light theme uses accessible dark teal as primary', () {
-      final theme = AppTheme.lightTheme;
+    test(
+      'light theme uses Midnight Navy primary with Maglia Rosa secondary',
+      () {
+        final theme = AppTheme.lightTheme;
 
-      expect(theme.colorScheme.primary, AppThemeTokens.brandMid);
-      expect(theme.colorScheme.onPrimary, Colors.white);
-      expect(theme.colorScheme.surface, AppThemeTokens.lightBackground);
-      expect(theme.colorScheme.error, AppThemeTokens.activityRunningText);
-    });
+        expect(theme.colorScheme.primary, AppThemeTokens.brandMid);
+        expect(theme.colorScheme.onPrimary, Colors.white);
+        expect(theme.colorScheme.secondary, AppThemeTokens.brandPink);
+        expect(theme.colorScheme.surface, AppThemeTokens.lightBackground);
+        expect(theme.colorScheme.error, AppThemeTokens.activityRunningText);
+      },
+    );
 
-    test('dark theme uses the readable teal foreground as primary', () {
+    test('dark theme uses Maillot Jaune primary on Midnight Navy surfaces', () {
       final theme = AppTheme.darkTheme;
 
       expect(theme.colorScheme.primary, AppThemeTokens.brandDarkForeground);
+      expect(theme.colorScheme.onPrimary, AppThemeTokens.brandMid);
+      expect(theme.colorScheme.secondary, AppThemeTokens.brandPink);
       expect(theme.colorScheme.surface, AppThemeTokens.darkBackground);
     });
 
@@ -37,14 +43,18 @@ void main() {
       expect(shape.side.color, AppThemeTokens.hairlineLight);
     });
 
-    test('transient surfaces use the card color, not seed-derived tones', () {
+    test('surface containers match tadej card and elevated navy tokens', () {
       expect(
         AppTheme.lightTheme.colorScheme.surfaceContainerHigh,
         AppThemeTokens.lightCard,
       );
       expect(
-        AppTheme.darkTheme.colorScheme.surfaceContainerHigh,
+        AppTheme.darkTheme.colorScheme.surfaceContainerLow,
         AppThemeTokens.darkCard,
+      );
+      expect(
+        AppTheme.darkTheme.colorScheme.surfaceContainerHigh,
+        AppThemeTokens.darkElevatedSurface,
       );
     });
 

@@ -14,9 +14,11 @@ import 'package:endurain/core/services/platform/share_service.dart';
 import 'package:endurain/core/services/platform/url_launcher_service.dart';
 import 'package:endurain/features/settings/controllers/locale_controller.dart';
 import 'package:endurain/features/settings/controllers/measurement_system_controller.dart';
+import 'package:endurain/features/settings/controllers/theme_mode_controller.dart';
 import 'package:endurain/features/settings/repositories/crash_reporting_settings_repository.dart';
 import 'package:endurain/features/settings/repositories/locale_settings_repository.dart';
 import 'package:endurain/features/settings/repositories/measurement_settings_repository.dart';
+import 'package:endurain/features/settings/repositories/theme_settings_repository.dart';
 import 'package:endurain/features/settings/services/crash_reporting_service.dart';
 import 'package:flutter/foundation.dart';
 
@@ -78,6 +80,13 @@ class AppInfrastructure {
         repository: MeasurementSettingsRepository(preferences: preferences),
         deviceMeasurementSystem: const PlatformDeviceMeasurementSystemService(),
       );
+
+  /// App-wide appearance preference (`system`, `light`, or `dark`). Owned here
+  /// so the root `App` can rebuild the theme tree immediately when the user
+  /// changes appearance in Settings.
+  late final ThemeModeController themeModeController = ThemeModeController(
+    repository: ThemeSettingsRepository(preferences: preferences),
+  );
 
   /// Opt-in remote crash reporting, independent of the local [diagnostics]
   /// recorder. Inactive until the user enables it and the managed DSN

@@ -152,19 +152,23 @@ class _AppState extends State<App> with WidgetsBindingObserver {
 
   @override
   Widget build(BuildContext context) {
-    // Rebuild the localized app tree when the user changes languages. The
-    // unit preference travels in its own scope, so changing it rebuilds only
-    // the widgets that read it, not the router.
+    // Rebuild the localized and themed app tree when the user changes
+    // language or appearance. The unit preference travels in its own scope,
+    // so changing it rebuilds only the widgets that read it, not the router.
     return DiagnosticsScope(
       recorder: _services.infra.diagnostics,
       child: MeasurementSystemScope(
         controller: _services.infra.measurementSystemController,
         child: ListenableBuilder(
-          listenable: _services.infra.localeController,
+          listenable: Listenable.merge([
+            _services.infra.localeController,
+            _services.infra.themeModeController,
+          ]),
           builder: (context, _) => AdaptiveApp.router(
-            title: 'Endurain',
+            title: 'tadej',
             routerConfig: _router,
             locale: _services.infra.localeController.locale,
+            themeMode: _services.infra.themeModeController.themeMode,
           ),
         ),
       ),

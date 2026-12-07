@@ -17,7 +17,6 @@ import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeRight
 import androidx.wear.compose.material3.AppScaffold
-import androidx.wear.compose.material3.MaterialTheme
 import com.endurain.endurain.watchlink.WatchActivityType
 import com.endurain.endurain.watchlink.WatchRecording
 import org.junit.Assert.assertEquals
@@ -40,7 +39,7 @@ class WorkoutScreensTest {
     private fun string(id: Int, vararg args: Any): String = compose.activity.getString(id, *args)
 
     private fun show(content: @Composable () -> Unit) =
-        compose.setContent { MaterialTheme { AppScaffold { content() } } }
+        compose.setContent { TadejWearTheme { AppScaffold { content() } } }
 
     private fun scrollTo(text: String) {
         compose.onNode(hasScrollAction()).performScrollToNode(hasText(text))

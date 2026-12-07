@@ -78,7 +78,7 @@ void main() {
     expect(find.text(l10n.diagnostics), findsOneWidget);
     expect(find.text(l10n.sourceCode), findsOneWidget);
     expect(find.text(l10n.sourceCodeSubtitle), findsOneWidget);
-    expect(find.textContaining('Endurain • 1.2.3'), findsOneWidget);
+    expect(find.textContaining('tadej • 1.2.3'), findsOneWidget);
     expect(find.text(l10n.endurainTrademarkNotice), findsOneWidget);
   });
 

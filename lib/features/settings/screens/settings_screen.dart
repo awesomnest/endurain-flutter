@@ -7,6 +7,8 @@ import 'package:endurain/core/utils/dialog_utils.dart';
 import 'package:endurain/core/utils/server_url_resolver.dart';
 import 'package:endurain/features/settings/controllers/locale_controller.dart';
 import 'package:endurain/features/settings/controllers/settings_controller.dart';
+import 'package:endurain/features/settings/controllers/theme_mode_controller.dart';
+import 'package:endurain/features/settings/screens/appearance_settings_screen.dart';
 import 'package:endurain/features/settings/screens/language_settings_screen.dart';
 import 'package:endurain/features/settings/screens/settings_destinations.dart';
 import 'package:endurain/l10n/app_localizations.dart';
@@ -28,6 +30,7 @@ class SettingsScreen extends StatefulWidget {
     super.key,
     required this.destinations,
     required this.localeController,
+    this.themeModeController,
     required this.urlLauncherService,
     required this.healthSyncEnabled,
     this.isGuest = false,
@@ -61,6 +64,9 @@ class SettingsScreen extends StatefulWidget {
 
   /// Read for the language subtitle, which follows the user's choice.
   final LocaleController localeController;
+
+  /// Read for the appearance subtitle, which follows the user's theme choice.
+  final ThemeModeController? themeModeController;
   final UrlLauncherService urlLauncherService;
 
   @override
@@ -104,12 +110,15 @@ class _SettingsScreenState extends State<SettingsScreen> with OwnedControllers {
     final languageSubtitle = currentLocale == null
         ? l10n.languageSystemDefault
         : languageDisplayName(currentLocale);
+    final appearanceSubtitle = themeModeDisplayName(
+      widget.themeModeController?.themeMode ?? ThemeMode.system,
+    );
     final serverUrl = _controller.serverUrl;
     final appVersion = _controller.appVersion;
     final versionText = appVersion == null
         ? ''
         : '© ${UIConstants.copyrightStartYear} - ${DateTime.now().year} '
-              'Endurain • $appVersion';
+              'tadej • $appVersion';
     final footerTextStyle = Theme.of(context).textTheme.bodySmall
         ?.copyWith(color: Theme.of(context).colorScheme.onSurfaceVariant);
 
@@ -151,6 +160,14 @@ class _SettingsScreenState extends State<SettingsScreen> with OwnedControllers {
                 AdaptiveListSection(
                   header: l10n.settingsSectionGeneral,
                   children: [
+                    if (widget.destinations.appearance != null)
+                      _SettingsNavTile(
+                        materialIcon: Icons.dark_mode_outlined,
+                        cupertinoIcon: CupertinoIcons.moon,
+                        title: 'Appearance',
+                        subtitle: appearanceSubtitle,
+                        destination: widget.destinations.appearance,
+                      ),
                     _SettingsNavTile(
                       materialIcon: Icons.language,
                       cupertinoIcon: CupertinoIcons.textformat,

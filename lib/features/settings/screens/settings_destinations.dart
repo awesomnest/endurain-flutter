@@ -9,6 +9,7 @@ import 'package:flutter/widgets.dart';
 class SettingsDestinations {
   const SettingsDestinations({
     required this.serverSettings,
+    this.appearance,
     required this.language,
     required this.units,
     required this.tileServer,
@@ -24,6 +25,7 @@ class SettingsDestinations {
   });
 
   final WidgetBuilder serverSettings;
+  final WidgetBuilder? appearance;
   final WidgetBuilder language;
   final WidgetBuilder units;
   final WidgetBuilder tileServer;

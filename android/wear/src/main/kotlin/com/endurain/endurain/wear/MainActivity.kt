@@ -15,7 +15,6 @@ import androidx.compose.ui.res.stringResource
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.wear.ambient.AmbientLifecycleObserver
 import androidx.wear.compose.material3.AppScaffold
-import androidx.wear.compose.material3.MaterialTheme
 import com.endurain.endurain.watchlink.WatchSport
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -61,7 +60,7 @@ class MainActivity : ComponentActivity() {
         handleQuickLaunchIntent(intent)
         val app = application as EndurainWearApplication
         setContent {
-            MaterialTheme {
+            TadejWearTheme {
                 AppScaffold {
                     EndurainWearScreen(
                         app = app,

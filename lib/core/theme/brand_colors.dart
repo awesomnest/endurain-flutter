@@ -7,8 +7,9 @@ import 'package:material_ui/material_ui.dart';
 /// colors via `Theme.of(context).extension<BrandColors>()`. For platform-neutral
 /// access that also works under `CupertinoApp` (iOS), prefer [BrandColors.of].
 /// Data-visualization and metric accents (`hr`, `effort`, `info`, `goal`) keep
-/// the same hex in both modes per the brand guidelines; the teal brand color
-/// resolves to a lighter foreground on dark surfaces so it stays readable.
+/// the same hex in both modes per the brand guidelines; the Maillot Jaune brand
+/// accent and Maglia Rosa secondary accent adapt for crisp contrast in both
+/// Light and Dark Mode.
 @immutable
 class BrandColors extends ThemeExtension<BrandColors> {
   const BrandColors({
@@ -18,6 +19,7 @@ class BrandColors extends ThemeExtension<BrandColors> {
     required this.brandDark,
     required this.brandDarkForeground,
     required this.brandDarkSurface,
+    required this.accent,
     required this.effort,
     required this.hr,
     required this.info,
@@ -25,13 +27,16 @@ class BrandColors extends ThemeExtension<BrandColors> {
     required this.hairline,
   });
 
-  /// Teal accent for text/icons on the current surface.
+  /// Primary Maillot Jaune accent for text/icons/charts on the current surface.
   final Color brand;
   final Color brandLight;
   final Color brandMid;
   final Color brandDark;
   final Color brandDarkForeground;
   final Color brandDarkSurface;
+
+  /// Secondary Maglia Rosa Pink accent for active chips, badges, and highlights.
+  final Color accent;
 
   /// Effort level, calories, intensity zones.
   final Color effort;
@@ -55,6 +60,7 @@ class BrandColors extends ThemeExtension<BrandColors> {
     brandDark: AppThemeTokens.brandDark,
     brandDarkForeground: AppThemeTokens.brandDarkForeground,
     brandDarkSurface: AppThemeTokens.brandDarkSurface,
+    accent: AppThemeTokens.brandPinkLightForeground,
     effort: AppThemeTokens.effort,
     hr: AppThemeTokens.hr,
     info: AppThemeTokens.info,
@@ -63,13 +69,14 @@ class BrandColors extends ThemeExtension<BrandColors> {
   );
 
   static const BrandColors dark = BrandColors(
-    // Base #1D9E75 is too dark to read on dark surfaces — use the foreground.
+    // Maillot Jaune #FACC15 pops crisply on #0B1120 / #111827 dark surfaces.
     brand: AppThemeTokens.brandDarkForeground,
     brandLight: AppThemeTokens.brandLight,
     brandMid: AppThemeTokens.brandMid,
     brandDark: AppThemeTokens.brandDark,
     brandDarkForeground: AppThemeTokens.brandDarkForeground,
     brandDarkSurface: AppThemeTokens.brandDarkSurface,
+    accent: AppThemeTokens.brandPink,
     effort: AppThemeTokens.effort,
     hr: AppThemeTokens.hr,
     info: AppThemeTokens.info,
@@ -79,9 +86,9 @@ class BrandColors extends ThemeExtension<BrandColors> {
 
   /// Resolves the brand palette for [context] on any platform.
   ///
-  /// Uses the Material theme extension when present (Android), otherwise falls
-  /// back to the platform brightness so the same colors apply under
-  /// `CupertinoApp` (iOS). Never returns null, so shared widgets stay safe.
+  /// Uses the Material theme extension when present (Android and AdaptiveApp),
+  /// otherwise falls back to the platform brightness so the same colors apply
+  /// under standalone `CupertinoApp` (iOS). Never returns null.
   static BrandColors of(BuildContext context) {
     final extension = Theme.of(context).extension<BrandColors>();
     if (extension != null) {
@@ -99,6 +106,7 @@ class BrandColors extends ThemeExtension<BrandColors> {
     Color? brandDark,
     Color? brandDarkForeground,
     Color? brandDarkSurface,
+    Color? accent,
     Color? effort,
     Color? hr,
     Color? info,
@@ -112,6 +120,7 @@ class BrandColors extends ThemeExtension<BrandColors> {
       brandDark: brandDark ?? this.brandDark,
       brandDarkForeground: brandDarkForeground ?? this.brandDarkForeground,
       brandDarkSurface: brandDarkSurface ?? this.brandDarkSurface,
+      accent: accent ?? this.accent,
       effort: effort ?? this.effort,
       hr: hr ?? this.hr,
       info: info ?? this.info,
@@ -140,6 +149,7 @@ class BrandColors extends ThemeExtension<BrandColors> {
         other.brandDarkSurface,
         t,
       )!,
+      accent: Color.lerp(accent, other.accent, t)!,
       effort: Color.lerp(effort, other.effort, t)!,
       hr: Color.lerp(hr, other.hr, t)!,
       info: Color.lerp(info, other.info, t)!,

@@ -221,7 +221,7 @@ class _LinkStatusSection extends StatelessWidget {
       WatchLinkStatus.disconnected =>
         'Changes are queued and will sync when the watch reconnects.',
       WatchLinkStatus.appNotInstalled =>
-        'Install the Endurain app on your paired watch to enable sync.',
+        'Install the tadej app on your paired watch to enable sync.',
       WatchLinkStatus.unpaired =>
         'Pair a Wear OS watch with this phone to connect.',
       WatchLinkStatus.unavailable =>
@@ -317,7 +317,7 @@ class _DirectUploadSection extends StatelessWidget {
             children: [
               Text(
                 'Allow the watch to upload finished .fit workouts directly over '
-                'home Wi-Fi using an Endurain activities:upload API key.',
+                'home Wi-Fi using a tadej activities:upload API key.',
                 style: Theme.of(context).textTheme.bodySmall,
               ),
               const SizedBox(height: UIConstants.paddingMedium),

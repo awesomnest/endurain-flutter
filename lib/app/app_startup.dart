@@ -95,6 +95,9 @@ class AppStartup {
       // The persisted language (BCP 47), so the UI starts in the user's
       // chosen locale rather than flashing the system one.
       infra.localeController.load(),
+      // The persisted appearance (`system`, `light`, or `dark`), so the first
+      // frame renders in the user's chosen theme without flashing.
+      infra.themeModeController.load(),
       // The unit preference, so stats never flash metric before switching
       // to imperial.
       infra.measurementSystemController.load(),
