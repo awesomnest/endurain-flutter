@@ -35,6 +35,8 @@ class SettingsScreen extends StatefulWidget {
     required this.healthSyncEnabled,
     this.isGuest = false,
     this.onSignIn,
+    this.updateBadgeListenable,
+    this.hasUpdateBadge,
     this.controller,
     this.createController,
   }) : assert(
@@ -56,6 +58,13 @@ class SettingsScreen extends StatefulWidget {
 
   /// Invoked when a guest chooses to connect a server / sign in.
   final VoidCallback? onSignIn;
+
+  /// Notifies when app-update availability changes so the row can highlight
+  /// without coupling `settings` to `updates`.
+  final Listenable? updateBadgeListenable;
+
+  /// Returns whether a newer app release is ready to install.
+  final bool Function()? hasUpdateBadge;
 
   /// Injected controller (tests); otherwise one is built with
   /// [createController] and owned by the screen.
@@ -160,6 +169,29 @@ class _SettingsScreenState extends State<SettingsScreen> with OwnedControllers {
                 AdaptiveListSection(
                   header: l10n.settingsSectionGeneral,
                   children: [
+                    if (widget.destinations.appUpdates != null)
+                      ListenableBuilder(
+                        listenable:
+                            widget.updateBadgeListenable ??
+                            Listenable.merge(const []),
+                        builder: (context, _) {
+                          final hasUpdate =
+                              widget.hasUpdateBadge?.call() ?? false;
+                          return _SettingsNavTile(
+                            materialIcon: hasUpdate
+                                ? Icons.system_update
+                                : Icons.system_update_outlined,
+                            cupertinoIcon: CupertinoIcons.arrow_down_circle,
+                            title: 'App Updates',
+                            subtitle: hasUpdate
+                                ? 'New version available — tap to update'
+                                : appVersion == null
+                                ? 'Check GitHub releases for updates'
+                                : 'Installed: $appVersion',
+                            destination: widget.destinations.appUpdates,
+                          );
+                        },
+                      ),
                     if (widget.destinations.appearance != null)
                       _SettingsNavTile(
                         materialIcon: Icons.dark_mode_outlined,

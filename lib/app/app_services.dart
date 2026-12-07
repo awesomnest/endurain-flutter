@@ -3,8 +3,10 @@ import 'package:endurain/app/local_data_deletion.dart';
 import 'package:endurain/app/modules/activity_module.dart';
 import 'package:endurain/app/modules/analytics_module.dart';
 import 'package:endurain/app/modules/auth_module.dart';
+import 'package:endurain/app/modules/feed_module.dart';
 import 'package:endurain/app/modules/health_module.dart';
 import 'package:endurain/app/modules/sensors_module.dart';
+import 'package:endurain/app/modules/updates_module.dart';
 import 'package:endurain/app/modules/watch_module.dart';
 import 'package:endurain/core/config/app_config.dart';
 import 'package:endurain/core/services/map_settings_repository.dart';
@@ -17,7 +19,7 @@ import 'package:flutter/foundation.dart';
 ///
 /// [AppServices] wires the shared [AppInfrastructure] and the per-feature
 /// modules ([AuthModule], [SensorsModule], [ActivityModule], [HealthModule],
-/// [WatchModule])
+/// [WatchModule], [AnalyticsModule], [FeedModule], [UpdatesModule])
 /// once, in dependency order, and exposes the modules themselves (`infra`,
 /// `auth`, `activity`, ...) rather than a flat list of their services. Only
 /// code under `lib/app` and `main` holds an [AppServices]: it builds each
@@ -77,6 +79,12 @@ class AppServices {
     infra: _infra,
     auth: _auth,
   );
+  late final FeedModule _feed = FeedModule(
+    infra: _infra,
+    auth: _auth,
+    connectionChanges: _connectionChanges,
+  );
+  late final UpdatesModule _updates = UpdatesModule(infra: _infra);
 
   Future<({int maxHr, int restingHr})?> _fetchLatestServerHrZones() async {
     final records = await _analytics.service.fetchAthleteSettings();
@@ -120,6 +128,8 @@ class AppServices {
   HealthModule get health => _health;
   WatchModule get watch => _watch;
   AnalyticsModule get analytics => _analytics;
+  FeedModule get feed => _feed;
+  UpdatesModule get updates => _updates;
 
   // ── Cross-module builders ──────────────────────────────────────────────────
 

@@ -9,19 +9,31 @@ import 'package:material_ui/material_ui.dart';
 class AppBottomNav extends StatelessWidget {
   const AppBottomNav({
     super.key,
-    required this.mapTab,
-    this.analyticsTab,
+    required this.feedTab,
+    required this.analyticsTab,
+    required this.historyTab,
     required this.settingsTab,
+    required this.onStartRecording,
+    this.isRecordingActive = false,
   });
 
-  /// Builds the map tab's screen.
-  final WidgetBuilder mapTab;
+  /// Builds the landing Activities & Followers feed tab.
+  final WidgetBuilder feedTab;
 
-  /// Builds the optional analytics tab's screen.
-  final WidgetBuilder? analyticsTab;
+  /// Builds the Elevate analytics tab.
+  final WidgetBuilder analyticsTab;
 
-  /// Builds the settings tab's screen.
+  /// Builds the local recorded / watch / offline upload history tab.
+  final WidgetBuilder historyTab;
+
+  /// Builds the settings tab.
   final WidgetBuilder settingsTab;
+
+  /// Opens the live GPS recording map screen.
+  final VoidCallback onStartRecording;
+
+  /// Whether a live activity recording is currently active.
+  final bool isRecordingActive;
 
   @override
   Widget build(BuildContext context) {
@@ -32,22 +44,39 @@ class AppBottomNav extends StatelessWidget {
         DiagnosticsEvents.navigationTabChanged,
         details: {'tab': tab},
       ),
+      centerAction: AdaptiveCenterAction(
+        tooltip: isRecordingActive ? 'Resume Ride Map' : 'Start Ride',
+        materialIcon: isRecordingActive
+            ? Icons.radio_button_checked
+            : Icons.play_arrow_rounded,
+        cupertinoIcon: isRecordingActive
+            ? CupertinoIcons.largecircle_fill_circle
+            : CupertinoIcons.play_fill,
+        onPressed: onStartRecording,
+        isActive: isRecordingActive,
+      ),
       tabs: [
         AdaptiveTab(
-          routeName: AppRoutes.map,
-          label: l10n.mapTab,
-          materialIcon: Icons.map,
-          cupertinoIcon: CupertinoIcons.map,
-          builder: mapTab,
+          routeName: AppRoutes.feed,
+          label: 'Activities',
+          materialIcon: Icons.directions_bike,
+          cupertinoIcon: CupertinoIcons.list_bullet,
+          builder: feedTab,
         ),
-        if (analyticsTab != null)
-          AdaptiveTab(
-            routeName: AppRoutes.analytics,
-            label: 'Analytics',
-            materialIcon: Icons.insights,
-            cupertinoIcon: CupertinoIcons.chart_bar_alt_fill,
-            builder: analyticsTab!,
-          ),
+        AdaptiveTab(
+          routeName: AppRoutes.analytics,
+          label: 'Analytics',
+          materialIcon: Icons.insights,
+          cupertinoIcon: CupertinoIcons.chart_bar_alt_fill,
+          builder: analyticsTab,
+        ),
+        AdaptiveTab(
+          routeName: AppRoutes.history,
+          label: 'Uploads',
+          materialIcon: Icons.cloud_upload_outlined,
+          cupertinoIcon: CupertinoIcons.tray_arrow_up,
+          builder: historyTab,
+        ),
         AdaptiveTab(
           routeName: AppRoutes.settings,
           label: l10n.settingsTab,

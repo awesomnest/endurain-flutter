@@ -15,6 +15,7 @@ import 'package:endurain/features/auth/screens/delete_account_screen.dart';
 import 'package:endurain/features/auth/screens/login_screen.dart';
 import 'package:endurain/features/auth/services/auth_coordinator.dart';
 import 'package:endurain/features/auth/services/sign_up_service.dart';
+import 'package:endurain/features/feed/screens/feed_screen.dart';
 import 'package:endurain/features/health/screens/health_sync_screen.dart';
 import 'package:endurain/features/map/controllers/tile_server_settings_controller.dart';
 import 'package:endurain/features/map/screens/map_screen.dart';
@@ -32,8 +33,11 @@ import 'package:endurain/features/settings/screens/server_settings_screen.dart';
 import 'package:endurain/features/settings/screens/settings_destinations.dart';
 import 'package:endurain/features/settings/screens/settings_screen.dart';
 import 'package:endurain/features/settings/screens/units_settings_screen.dart';
+import 'package:endurain/features/updates/screens/app_updates_screen.dart';
+import 'package:endurain/features/updates/widgets/update_available_banner.dart';
 import 'package:endurain/features/watch/screens/watch_settings_screen.dart';
-import 'package:flutter/widgets.dart';
+import 'package:endurain/shared/adaptive/adaptive.dart';
+import 'package:material_ui/material_ui.dart';
 
 /// Builds every screen the app shows, handing each only the dependencies it
 /// declares.
@@ -47,7 +51,65 @@ class AppScreens {
 
   final AppServices _services;
 
-  /// The map tab, with the recording overlay laid over it.
+  /// Listenable notifying when an active recording starts or finishes, so the
+  /// bottom-center Record button can reflect live recording status.
+  Listenable get recordingStateListenable =>
+      _services.activity.recordingController;
+
+  /// Whether an activity recording is currently running.
+  bool get isRecordingActive => _services.activity.hasRecordingInProgress();
+
+  /// The Activities & Followers landing feed tab.
+  Widget feed(
+    BuildContext context, {
+    required bool isGuest,
+    VoidCallback? onSignIn,
+  }) {
+    return FeedScreen(
+      createController: _services.feed.createFeedController,
+      createDetailController: _services.feed.createDetailController,
+      mapSettingsRepository: _services.createMapSettingsRepository(),
+      urlLauncher: _services.infra.urlLauncher,
+      topBanner: UpdateAvailableBanner(
+        controller: _services.updates.controller,
+        onOpenUpdates: () => adaptivePush<void>(context, appUpdates),
+      ),
+      isGuest: isGuest,
+      onSignIn: onSignIn,
+      onOpenLocalHistory: () => adaptivePush<void>(context, activityHistory),
+    );
+  }
+
+  /// The live GPS recording map route opened from the bottom-center FAB.
+  Widget recordMap(BuildContext context, {required VoidCallback onBack}) {
+    return Stack(
+      children: [
+        map(context),
+        Positioned(
+          top: 0,
+          left: 0,
+          child: SafeArea(
+            child: Padding(
+              padding: const EdgeInsets.all(12),
+              child: Material(
+                color: Theme.of(context).colorScheme.surface
+                    .withValues(alpha: 0.92),
+                shape: const CircleBorder(),
+                elevation: 3,
+                child: IconButton(
+                  tooltip: 'Back to Activities',
+                  icon: const Icon(Icons.arrow_back),
+                  onPressed: onBack,
+                ),
+              ),
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+
+  /// The map view with the recording overlay laid over it.
   Widget map(BuildContext context) {
     final activity = _services.activity;
     return MapScreen(
@@ -86,6 +148,14 @@ class AppScreens {
     );
   }
 
+  /// The in-app GitHub Releases updater screen.
+  Widget appUpdates(BuildContext context) {
+    return AppUpdatesScreen(
+      controller: _services.updates.controller,
+      urlLauncher: _services.infra.urlLauncher,
+    );
+  }
+
   /// The settings tab. [onLogout] is forwarded to the server settings page,
   /// [onSignIn] is what a guest's "connect a server" entry does.
   Widget settings(
@@ -95,6 +165,7 @@ class AppScreens {
     VoidCallback? onSignIn,
   }) {
     final infra = _services.infra;
+    final updateController = _services.updates.controller;
     return SettingsScreen(
       destinations: _settingsDestinations(onLogout),
       localeController: infra.localeController,
@@ -103,6 +174,8 @@ class AppScreens {
       healthSyncEnabled: _services.config.healthSyncEnabled,
       isGuest: isGuest,
       onSignIn: onSignIn,
+      updateBadgeListenable: updateController,
+      hasUpdateBadge: () => updateController.hasUpdateBadge,
       createController: () => SettingsController(
         packageInfoService: infra.packageInfo,
         secureStorage: infra.secureStorage,
@@ -144,8 +217,8 @@ class AppScreens {
     );
   }
 
-  /// The local activity history, opened from Settings and from a finished
-  /// recording.
+  /// The local activity history, opened from the Uploads tab, Settings, and
+  /// from a finished recording.
   Widget activityHistory(BuildContext context) {
     return ActivityHistoryScreen(
       urlLauncher: _services.infra.urlLauncher,
@@ -200,6 +273,7 @@ class AppScreens {
       ),
       appearance: (context) =>
           AppearanceSettingsScreen(controller: infra.themeModeController),
+      appUpdates: appUpdates,
       language: (context) =>
           LanguageSettingsScreen(localeController: infra.localeController),
       units: (context) =>

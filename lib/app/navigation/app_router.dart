@@ -79,10 +79,18 @@ GoRouter buildAppRouter({
       GoRoute(
         path: AppRoutes.home,
         builder: (context, state) => ListenableBuilder(
-          listenable: session,
+          listenable: Listenable.merge([
+            session,
+            screens.recordingStateListenable,
+          ]),
           builder: (context, _) => AppBottomNav(
-            mapTab: screens.map,
+            feedTab: (context) => screens.feed(
+              context,
+              isGuest: session.isGuest,
+              onSignIn: () => context.push(AppRoutes.login),
+            ),
             analyticsTab: screens.analytics,
+            historyTab: screens.activityHistory,
             settingsTab: (context) => screens.settings(
               context,
               onLogout: onLogout,
@@ -90,7 +98,17 @@ GoRouter buildAppRouter({
               // Push so the back button returns to the Settings tab underneath.
               onSignIn: () => context.push(AppRoutes.login),
             ),
+            onStartRecording: () => context.push(AppRoutes.record),
+            isRecordingActive: screens.isRecordingActive,
           ),
+        ),
+      ),
+      GoRoute(
+        path: AppRoutes.record,
+        builder: (context, state) => screens.recordMap(
+          context,
+          onBack: () =>
+              context.canPop() ? context.pop() : context.go(AppRoutes.home),
         ),
       ),
     ],
@@ -131,28 +149,33 @@ const Set<String> _knownRoutes = {
   AppRoutes.loading,
   AppRoutes.login,
   AppRoutes.home,
+  AppRoutes.record,
 };
 
 /// Resolves the destination for [location] given the current session [mode].
 ///
 /// Returns `null` to stay on the current location, or the path to redirect to.
 /// While the session is still loading the app stays on the splash. Both
-/// [SessionMode.guest] and [SessionMode.authenticated] live on home; a guest
-/// may additionally visit login (to connect a server). Extracted as a pure
-/// function so the guard contract is unit-testable without a widget tree or
-/// services.
+/// [SessionMode.guest] and [SessionMode.authenticated] live on home (and may
+/// open the recording map at [AppRoutes.record]); a guest may additionally
+/// visit login (to connect a server). Extracted as a pure function so the guard
+/// contract is unit-testable without a widget tree or services.
 @visibleForTesting
 String? resolveRedirect({required SessionMode mode, required String location}) {
   switch (mode) {
     case SessionMode.loading:
       return location == AppRoutes.loading ? null : AppRoutes.loading;
     case SessionMode.guest:
-      // Guests use the app locally and may open login to connect a server.
-      if (location == AppRoutes.login) {
+      // Guests use the app locally, may record rides, and may open login to
+      // connect a server.
+      if (location == AppRoutes.login || location == AppRoutes.record) {
         return null;
       }
       return location == AppRoutes.home ? null : AppRoutes.home;
     case SessionMode.authenticated:
+      if (location == AppRoutes.record) {
+        return null;
+      }
       return location == AppRoutes.home ? null : AppRoutes.home;
   }
 }

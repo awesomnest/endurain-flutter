@@ -208,4 +208,59 @@ void main() {
     expect(session.mode, SessionMode.authenticated);
     expect(find.byType(LoginScreen), findsNothing);
   });
+
+  test('resolveRedirect allows /record in guest and authenticated modes', () {
+    expect(
+      resolveRedirect(mode: SessionMode.guest, location: AppRoutes.record),
+      isNull,
+    );
+    expect(
+      resolveRedirect(
+        mode: SessionMode.authenticated,
+        location: AppRoutes.record,
+      ),
+      isNull,
+    );
+    expect(diagnosticRouteLabel(AppRoutes.record), AppRoutes.record);
+  });
+
+  testWidgets('lands on Activities Feed and opens Record Map from center FAB', (
+    tester,
+  ) async {
+    final services = AppServices();
+    final session = AuthSessionController(
+      authService: AuthService(storage: services.infra.secureStorage),
+    );
+    addTearDown(session.dispose);
+    session.continueAsGuest();
+    final router = buildAppRouter(
+      session: session,
+      screens: AppScreens(services),
+      onLoginSuccess: (_) async {},
+      onLogout: session.continueAsGuest,
+    );
+    addTearDown(router.dispose);
+
+    await tester.pumpWidget(
+      AdaptiveApp.router(title: 'Test', routerConfig: router),
+    );
+    await tester.pump();
+    await tester.pump();
+
+    // Lands on Activities Feed tab with symmetric bottom nav + center FAB.
+    expect(find.text('Activities'), findsWidgets);
+    expect(find.byTooltip('Start Ride'), findsOneWidget);
+
+    // Tapping the bottom-center Record FAB opens the live recording map route.
+    await tester.tap(find.byTooltip('Start Ride'));
+    await tester.pump();
+    await tester.pump();
+    expect(find.byTooltip('Back to Activities'), findsOneWidget);
+
+    // Tapping Back returns smoothly to the Activities landing screen.
+    await tester.tap(find.byTooltip('Back to Activities'));
+    await tester.pump();
+    await tester.pump();
+    expect(find.byTooltip('Start Ride'), findsOneWidget);
+  });
 }

@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:endurain/app/app_services.dart';
 import 'package:endurain/app/measurement_system_scope.dart';
 import 'package:endurain/app/navigation/app_router.dart';
+import 'package:endurain/app/navigation/app_routes.dart';
 import 'package:endurain/app/navigation/app_screens.dart';
 import 'package:endurain/core/auth/auth_service.dart';
 import 'package:endurain/core/diagnostics/diagnostics_scope.dart';
@@ -66,6 +67,21 @@ class _AppState extends State<App> with WidgetsBindingObserver {
     // controller (in tests) is set up by whoever supplied it.
     if (_ownsSessionController) {
       unawaited(_sessionController.initialize());
+      unawaited(_services.updates.controller.checkInBackgroundIfDue());
+      unawaited(_recoverInterruptedRecording());
+    }
+  }
+
+  Future<void> _recoverInterruptedRecording() async {
+    try {
+      await _services.activity.recordingController.recoverActiveRecording();
+      if (mounted && _services.activity.hasRecordingInProgress()) {
+        // Bring the athlete straight back to the live map when resuming a
+        // recording that survived an OS kill.
+        unawaited(_router.push(AppRoutes.record));
+      }
+    } catch (_) {
+      // Best-effort; local recovery failures never block app startup.
     }
   }
 
@@ -89,6 +105,8 @@ class _AppState extends State<App> with WidgetsBindingObserver {
     );
     if (state == AppLifecycleState.resumed) {
       unawaited(_sessionController.revalidate());
+      // Quietly check GitHub Releases at most once every 6 hours.
+      unawaited(_services.updates.controller.checkInBackgroundIfDue());
       // Durably retry any activity uploads that did not reach the server
       // (e.g. recorded with no connectivity). Best-effort; errors are handled
       // and recorded inside the queue.

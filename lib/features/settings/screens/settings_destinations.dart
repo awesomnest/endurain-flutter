@@ -10,6 +10,7 @@ class SettingsDestinations {
   const SettingsDestinations({
     required this.serverSettings,
     this.appearance,
+    this.appUpdates,
     required this.language,
     required this.units,
     required this.tileServer,
@@ -26,6 +27,7 @@ class SettingsDestinations {
 
   final WidgetBuilder serverSettings;
   final WidgetBuilder? appearance;
+  final WidgetBuilder? appUpdates;
   final WidgetBuilder language;
   final WidgetBuilder units;
   final WidgetBuilder tileServer;

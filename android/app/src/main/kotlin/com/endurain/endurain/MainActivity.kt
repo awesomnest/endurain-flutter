@@ -12,6 +12,7 @@ import com.endurain.endurain.health.HealthBackgroundSyncChannel
 import com.endurain.endurain.health.HealthBackgroundSyncRunner
 import com.endurain.endurain.health.HealthBackgroundSyncWorker
 import com.endurain.endurain.share.SharedFileChannel
+import com.endurain.endurain.updates.AppUpdaterChannel
 import com.endurain.endurain.watch.WatchInbox
 import com.endurain.endurain.watch.WatchLinkFactory
 import com.endurain.endurain.watch.WatchTransportChannel
@@ -25,6 +26,7 @@ class MainActivity : FlutterFragmentActivity() {
     private var watchTransportChannel: WatchTransportChannel? = null
     private var healthBackgroundSyncChannel: HealthBackgroundSyncChannel? = null
     private var sharedFileChannel: SharedFileChannel? = null
+    private var appUpdaterChannel: AppUpdaterChannel? = null
 
     /**
      * Asks for the Android 13+ notification permission when Dart requests it
@@ -100,6 +102,9 @@ class MainActivity : FlutterFragmentActivity() {
             it.register(flutterEngine.dartExecutor.binaryMessenger)
             it.handleIntent(intent)
         }
+        appUpdaterChannel = AppUpdaterChannel(this).also {
+            it.register(flutterEngine.dartExecutor.binaryMessenger)
+        }
     }
 
     override fun cleanUpFlutterEngine(flutterEngine: FlutterEngine) {
@@ -120,6 +125,8 @@ class MainActivity : FlutterFragmentActivity() {
         healthBackgroundSyncChannel = null
         sharedFileChannel?.unregister()
         sharedFileChannel = null
+        appUpdaterChannel?.unregister()
+        appUpdaterChannel = null
         super.cleanUpFlutterEngine(flutterEngine)
     }
 
