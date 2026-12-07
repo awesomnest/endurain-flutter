@@ -254,6 +254,12 @@ class _FakeAnalyticsService extends AnalyticsService {
     if (recomputeCompleter != null) return recomputeCompleter!.future;
     return const RecomputeResult(activitiesProcessed: 50, segmentsMatched: 6);
   }
+
+  @override
+  Future<List<AthleteSettingsRecord>> fetchAthleteSettings({
+    int pageNumber = 1,
+    int numRecords = 50,
+  }) async => const <AthleteSettingsRecord>[];
 }
 
 void main() {
@@ -497,4 +503,133 @@ void main() {
     await Future.wait([fitFuture, effFuture, rematchFuture, recFuture]);
     expect(controller.isDisposed, isTrue);
   });
+
+  test('loads, creates, updates, and deletes dated athlete settings', () async {
+    final settingsService = _AthleteSettingsFakeAnalyticsService();
+    final settingsController = AnalyticsController(service: settingsService);
+    addTearDown(settingsController.dispose);
+
+    await settingsController.refresh();
+    expect(settingsController.athleteSettings.map((r) => r.id), ['as-1']);
+
+    final createdOk = await settingsController.createAthleteSettings(
+      effectiveFrom: '2026-07-01',
+      maxHr: 194,
+      restingHr: 48,
+      lthr: 176,
+      ftpWatts: 280,
+      runningThresholdPaceSecKm: 245,
+      weightKg: 70.0,
+    );
+    expect(createdOk, isTrue);
+    expect(settingsController.athleteSettings.map((r) => r.id), [
+      'as-2',
+      'as-1',
+    ]);
+    expect(settingsController.statusMessage, 'Athlete settings saved.');
+
+    final updatedOk = await settingsController.updateAthleteSettings(
+      'as-2',
+      effectiveFrom: '2026-07-01',
+      maxHr: 195,
+      restingHr: 47,
+      lthr: 177,
+      ftpWatts: 285,
+      runningThresholdPaceSecKm: 242,
+      weightKg: 69.5,
+      version: 1,
+    );
+    expect(updatedOk, isTrue);
+    expect(settingsController.athleteSettings.first.maxHr, 195);
+    expect(settingsController.athleteSettings.first.version, 2);
+
+    final deletedOk = await settingsController.deleteAthleteSettings('as-1');
+    expect(deletedOk, isTrue);
+    expect(settingsController.athleteSettings.map((r) => r.id), ['as-2']);
+
+    settingsService.nextMutationError = Exception('conflict');
+    final failed = await settingsController.deleteAthleteSettings('as-2');
+    expect(failed, isFalse);
+    expect(settingsController.error.toString(), contains('conflict'));
+  });
+}
+
+class _AthleteSettingsFakeAnalyticsService extends _FakeAnalyticsService {
+  Exception? nextMutationError;
+  int _nextId = 2;
+
+  @override
+  Future<List<AthleteSettingsRecord>> fetchAthleteSettings({
+    int pageNumber = 1,
+    int numRecords = 50,
+  }) async {
+    return const [
+      AthleteSettingsRecord(
+        id: 'as-1',
+        effectiveFrom: '2026-01-01',
+        maxHr: 190,
+        restingHr: 52,
+        lthr: 170,
+        ftpWatts: 260,
+        runningThresholdPaceSecKm: 260,
+        weightKg: 72.0,
+        version: 1,
+      ),
+    ];
+  }
+
+  @override
+  Future<AthleteSettingsRecord> createAthleteSettings({
+    required String effectiveFrom,
+    required int maxHr,
+    required int restingHr,
+    int? lthr,
+    int? ftpWatts,
+    int? runningThresholdPaceSecKm,
+    double? weightKg,
+  }) async {
+    if (nextMutationError != null) throw nextMutationError!;
+    return AthleteSettingsRecord(
+      id: 'as-${_nextId++}',
+      effectiveFrom: effectiveFrom,
+      maxHr: maxHr,
+      restingHr: restingHr,
+      lthr: lthr,
+      ftpWatts: ftpWatts,
+      runningThresholdPaceSecKm: runningThresholdPaceSecKm,
+      weightKg: weightKg,
+      version: 1,
+    );
+  }
+
+  @override
+  Future<AthleteSettingsRecord> updateAthleteSettings(
+    String settingsId, {
+    required String effectiveFrom,
+    required int maxHr,
+    required int restingHr,
+    int? lthr,
+    int? ftpWatts,
+    int? runningThresholdPaceSecKm,
+    double? weightKg,
+    required int version,
+  }) async {
+    if (nextMutationError != null) throw nextMutationError!;
+    return AthleteSettingsRecord(
+      id: settingsId,
+      effectiveFrom: effectiveFrom,
+      maxHr: maxHr,
+      restingHr: restingHr,
+      lthr: lthr,
+      ftpWatts: ftpWatts,
+      runningThresholdPaceSecKm: runningThresholdPaceSecKm,
+      weightKg: weightKg,
+      version: version + 1,
+    );
+  }
+
+  @override
+  Future<void> deleteAthleteSettings(String settingsId) async {
+    if (nextMutationError != null) throw nextMutationError!;
+  }
 }

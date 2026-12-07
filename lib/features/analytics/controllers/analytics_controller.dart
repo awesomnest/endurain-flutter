@@ -21,6 +21,7 @@ class AnalyticsController extends SafeNotifier {
 
   bool _isLoading = false;
   bool _isRecomputing = false;
+  bool _isSavingAthleteSettings = false;
   String? _rematchingSegmentId;
   String? _expandedSegmentId;
   String? _loadingEffortsSegmentId;
@@ -28,6 +29,8 @@ class AnalyticsController extends SafeNotifier {
   String? _statusMessage;
 
   FitnessTrendData? _fitnessTrend;
+  List<AthleteSettingsRecord> _athleteSettings =
+      const <AthleteSettingsRecord>[];
   ZoneDistributionData? _zoneDistribution;
   YearProgressionsData? _yearProgressions;
   BestEffortsData? _bestEfforts;
@@ -50,6 +53,7 @@ class AnalyticsController extends SafeNotifier {
 
   bool get isLoading => _isLoading;
   bool get isRecomputing => _isRecomputing;
+  bool get isSavingAthleteSettings => _isSavingAthleteSettings;
   String? get rematchingSegmentId => _rematchingSegmentId;
   String? get expandedSegmentId => _expandedSegmentId;
   String? get loadingEffortsSegmentId => _loadingEffortsSegmentId;
@@ -57,6 +61,7 @@ class AnalyticsController extends SafeNotifier {
   String? get statusMessage => _statusMessage;
 
   FitnessTrendData? get fitnessTrend => _fitnessTrend;
+  List<AthleteSettingsRecord> get athleteSettings => _athleteSettings;
   ZoneDistributionData? get zoneDistribution => _zoneDistribution;
   YearProgressionsData? get yearProgressions => _yearProgressions;
   BestEffortsData? get bestEfforts => _bestEfforts;
@@ -193,6 +198,122 @@ class AnalyticsController extends SafeNotifier {
     }
   }
 
+  /// Creates a dated athlete threshold profile and refreshes the list.
+  Future<bool> createAthleteSettings({
+    required String effectiveFrom,
+    required int maxHr,
+    required int restingHr,
+    int? lthr,
+    int? ftpWatts,
+    int? runningThresholdPaceSecKm,
+    double? weightKg,
+  }) => _runAthleteSettingsMutation(
+    successMessage: 'Athlete settings saved.',
+    action: () async {
+      final created = await _service.createAthleteSettings(
+        effectiveFrom: effectiveFrom,
+        maxHr: maxHr,
+        restingHr: restingHr,
+        lthr: lthr,
+        ftpWatts: ftpWatts,
+        runningThresholdPaceSecKm: runningThresholdPaceSecKm,
+        weightKg: weightKg,
+      );
+      if (isDisposed) return;
+      _athleteSettings = _sortAthleteSettings([..._athleteSettings, created]);
+    },
+  );
+
+  /// Updates an existing dated athlete threshold profile with `If-Match`.
+  Future<bool> updateAthleteSettings(
+    String settingsId, {
+    required String effectiveFrom,
+    required int maxHr,
+    required int restingHr,
+    int? lthr,
+    int? ftpWatts,
+    int? runningThresholdPaceSecKm,
+    double? weightKg,
+    required int version,
+  }) => _runAthleteSettingsMutation(
+    successMessage: 'Athlete settings updated.',
+    action: () async {
+      final updated = await _service.updateAthleteSettings(
+        settingsId,
+        effectiveFrom: effectiveFrom,
+        maxHr: maxHr,
+        restingHr: restingHr,
+        lthr: lthr,
+        ftpWatts: ftpWatts,
+        runningThresholdPaceSecKm: runningThresholdPaceSecKm,
+        weightKg: weightKg,
+        version: version,
+      );
+      if (isDisposed) return;
+      _athleteSettings = _sortAthleteSettings([
+        for (final item in _athleteSettings)
+          if (item.id == settingsId) updated else item,
+      ]);
+    },
+  );
+
+  /// Deletes an effective-dated athlete threshold profile.
+  Future<bool> deleteAthleteSettings(String settingsId) =>
+      _runAthleteSettingsMutation(
+        successMessage: 'Athlete settings deleted.',
+        action: () async {
+          await _service.deleteAthleteSettings(settingsId);
+          if (isDisposed) return;
+          _athleteSettings = [
+            for (final item in _athleteSettings)
+              if (item.id != settingsId) item,
+          ];
+        },
+      );
+
+  Future<bool> _runAthleteSettingsMutation({
+    required String successMessage,
+    required Future<void> Function() action,
+  }) async {
+    if (_isSavingAthleteSettings) return false;
+    _isSavingAthleteSettings = true;
+    _error = null;
+    _statusMessage = null;
+    notify();
+
+    try {
+      await action();
+      if (isDisposed) return true;
+      _statusMessage = successMessage;
+      return true;
+    } catch (error) {
+      if (isDisposed) return false;
+      _error = error;
+      return false;
+    } finally {
+      if (!isDisposed) {
+        _isSavingAthleteSettings = false;
+        notify();
+      }
+    }
+  }
+
+  Future<List<AthleteSettingsRecord>?> _loadAthleteSettingsQuietly() async {
+    try {
+      return await _service.fetchAthleteSettings();
+    } catch (_) {
+      return null;
+    }
+  }
+
+  static List<AthleteSettingsRecord> _sortAthleteSettings(
+    List<AthleteSettingsRecord> records,
+  ) {
+    final sorted = List<AthleteSettingsRecord>.of(records);
+    sorted.sort((a, b) => b.effectiveFrom.compareTo(a.effectiveFrom));
+    return sorted;
+  }
+
   Future<void> _loadSection(AnalyticsSection section) async {
     final generation = ++_requestGeneration;
     _isLoading = true;
@@ -202,12 +323,18 @@ class AnalyticsController extends SafeNotifier {
     try {
       switch (section) {
         case AnalyticsSection.fitness:
-          final trend = await _service.getFitnessTrend(
-            days: _timeframeDays,
-            sportCategory: _sportFilter,
-          );
+          final (trend, settings) = await (
+            _service.getFitnessTrend(
+              days: _timeframeDays,
+              sportCategory: _sportFilter,
+            ),
+            _loadAthleteSettingsQuietly(),
+          ).wait;
           if (_isStale(generation)) return;
           _fitnessTrend = trend;
+          if (settings != null) {
+            _athleteSettings = _sortAthleteSettings(settings);
+          }
         case AnalyticsSection.zones:
           final zones = await _service.getZoneDistribution(
             days: _timeframeDays,

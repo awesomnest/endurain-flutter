@@ -163,6 +163,9 @@ class AppStartup {
     // Send the auto-pause choice the watch apps follow; the watch keeps the
     // latest one, and a change made in the settings is sent right away.
     unawaited(_services.watch.companion.publishSettings());
+    // Drain any .fit/.gpx/.tcx workout files shared into the app on cold start
+    // and subscribe to warm-start share sheet deliveries.
+    unawaited(_services.activity.sharedFiles.drainPendingFiles());
   }
 
   /// The headless engine's whole job: import new health workouts without UI,

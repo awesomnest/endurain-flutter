@@ -69,11 +69,25 @@ class AppServices {
   late final WatchModule _watch = WatchModule(
     infra: _infra,
     activity: _activity,
+    // Lazy: pulls the latest dated athlete threshold profile from analytics
+    // without coupling the watch feature to analytics.
+    fetchServerHrZones: _fetchLatestServerHrZones,
   );
   late final AnalyticsModule _analytics = AnalyticsModule(
     infra: _infra,
     auth: _auth,
   );
+
+  Future<({int maxHr, int restingHr})?> _fetchLatestServerHrZones() async {
+    final records = await _analytics.service.fetchAthleteSettings();
+    if (records.isEmpty) {
+      return null;
+    }
+    final latest = records.reduce(
+      (a, b) => a.effectiveFrom.compareTo(b.effectiveFrom) >= 0 ? a : b,
+    );
+    return (maxHr: latest.maxHr, restingHr: latest.restingHr);
+  }
 
   // ── Session ────────────────────────────────────────────────────────────────
 

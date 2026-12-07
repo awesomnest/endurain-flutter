@@ -20,7 +20,7 @@ class LocalActivityGpxStorage {
 
   static const String _stagingExtension = '.tmp';
   static final RegExp _allowedFileNamePattern = RegExp(
-    r'^[A-Za-z0-9_-]+\.(gpx|fit)$',
+    r'^[A-Za-z0-9_-]+\.(gpx|fit|tcx)$',
   );
 
   final Future<Directory> Function() _supportDirectoryProvider;

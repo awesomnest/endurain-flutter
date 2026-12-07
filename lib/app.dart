@@ -109,6 +109,8 @@ class _AppState extends State<App> with WidgetsBindingObserver {
       // was backgrounded. Inert (and cheap) on builds and platforms without a
       // watch transport; ingested sessions trigger the upload queue themselves.
       unawaited(_services.watch.companion.syncPendingSessions());
+      // Drain any .fit/.gpx/.tcx workout files delivered via the OS share sheet.
+      unawaited(_services.activity.sharedFiles.drainPendingFiles());
     }
     if (state == AppLifecycleState.paused ||
         state == AppLifecycleState.detached) {

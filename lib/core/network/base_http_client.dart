@@ -86,6 +86,10 @@ class BaseHttpClient {
         request = _client.get(url, headers: headers);
       case 'POST':
         request = _client.post(url, headers: headers, body: body);
+      case 'PUT':
+        request = _client.put(url, headers: headers, body: body);
+      case 'DELETE':
+        request = _client.delete(url, headers: headers, body: body);
       default:
         throw AppException(AppErrorCode.unsupportedHttpMethod, details: method);
     }

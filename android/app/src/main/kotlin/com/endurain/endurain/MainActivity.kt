@@ -1,6 +1,7 @@
 package com.endurain.endurain
 
 import android.Manifest
+import android.content.Intent
 import android.os.Bundle
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.ActivityResultLauncher
@@ -10,6 +11,7 @@ import com.endurain.endurain.activity.NotificationPermissionGate
 import com.endurain.endurain.health.HealthBackgroundSyncChannel
 import com.endurain.endurain.health.HealthBackgroundSyncRunner
 import com.endurain.endurain.health.HealthBackgroundSyncWorker
+import com.endurain.endurain.share.SharedFileChannel
 import com.endurain.endurain.watch.WatchInbox
 import com.endurain.endurain.watch.WatchLinkFactory
 import com.endurain.endurain.watch.WatchTransportChannel
@@ -22,6 +24,7 @@ class MainActivity : FlutterFragmentActivity() {
     private var healthConnectSettingsChannel: HealthConnectSettingsChannel? = null
     private var watchTransportChannel: WatchTransportChannel? = null
     private var healthBackgroundSyncChannel: HealthBackgroundSyncChannel? = null
+    private var sharedFileChannel: SharedFileChannel? = null
 
     /**
      * Asks for the Android 13+ notification permission when Dart requests it
@@ -55,6 +58,13 @@ class MainActivity : FlutterFragmentActivity() {
         // Called after super.onCreate so it replaces the translucent status bar
         // FlutterFragmentActivity sets there.
         enableEdgeToEdge()
+        sharedFileChannel?.handleIntent(intent)
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        sharedFileChannel?.handleIntent(intent)
     }
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
@@ -86,6 +96,10 @@ class MainActivity : FlutterFragmentActivity() {
         ).also {
             it.register(flutterEngine.dartExecutor.binaryMessenger)
         }
+        sharedFileChannel = SharedFileChannel(applicationContext).also {
+            it.register(flutterEngine.dartExecutor.binaryMessenger)
+            it.handleIntent(intent)
+        }
     }
 
     override fun cleanUpFlutterEngine(flutterEngine: FlutterEngine) {
@@ -104,6 +118,8 @@ class MainActivity : FlutterFragmentActivity() {
             it.unregister()
         }
         healthBackgroundSyncChannel = null
+        sharedFileChannel?.unregister()
+        sharedFileChannel = null
         super.cleanUpFlutterEngine(flutterEngine)
     }
 

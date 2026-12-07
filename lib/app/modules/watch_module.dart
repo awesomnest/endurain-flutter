@@ -19,11 +19,14 @@ class WatchModule {
   WatchModule({
     required AppInfrastructure infra,
     required ActivityModule activity,
+    Future<({int maxHr, int restingHr})?> Function()? fetchServerHrZones,
   }) : _infra = infra,
-       _activity = activity;
+       _activity = activity,
+       _fetchServerHrZones = fetchServerHrZones;
 
   final AppInfrastructure _infra;
   final ActivityModule _activity;
+  final Future<({int maxHr, int restingHr})?> Function()? _fetchServerHrZones;
 
   late final WatchTransportAdapter _transport = createTransportAdapter();
 
@@ -69,6 +72,7 @@ class WatchModule {
       localActivities: _activity.localActivities,
       settingsRepository: settingsRepository,
       readBaseSettings: _readBaseSettings,
+      fetchServerHrZones: _fetchServerHrZones,
     );
   }
 

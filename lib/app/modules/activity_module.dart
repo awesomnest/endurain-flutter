@@ -32,6 +32,7 @@ import 'package:endurain/features/activity/services/local_activity_summary_build
 import 'package:endurain/features/activity/services/native_activity_recorder_channel.dart';
 import 'package:endurain/features/activity/services/recording_live_activity_adapter.dart';
 import 'package:endurain/features/activity/services/recording_live_activity_publisher.dart';
+import 'package:endurain/features/activity/services/shared_file_ingestion_service.dart';
 import 'package:endurain/features/activity/services/start_countdown_platform_adapter.dart';
 import 'package:endurain/features/sensors/models/sensor_measurement.dart';
 import 'package:flutter/foundation.dart';
@@ -150,6 +151,19 @@ class ActivityModule {
     diagnostics: _infra.diagnostics,
     connectivitySignal: _infra.connectivity.onOnlineChanged,
   );
+
+  /// App-lifetime receiver for `.fit`/`.gpx`/`.tcx` files shared into Endurain
+  /// via the Android share sheet. Consumers obtain it from the app scope and
+  /// must NOT dispose it.
+  late final SharedFileIngestionService sharedFiles =
+      SharedFileIngestionService(
+        adapter: defaultTargetPlatform == TargetPlatform.android
+            ? MethodChannelSharedFileAdapter()
+            : const UnsupportedSharedFileAdapter(),
+        repository: localActivities,
+        onActivitiesIngested: uploadQueue.drain,
+        diagnostics: _infra.diagnostics,
+      );
 
   /// App-lifetime controller for the active recording session. Owned here so it
   /// survives tab navigation and can be used by non-map screens. Consumers

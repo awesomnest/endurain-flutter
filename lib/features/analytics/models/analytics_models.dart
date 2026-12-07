@@ -2,6 +2,7 @@ import 'package:endurain/core/utils/json_parsing.dart';
 import 'package:flutter/foundation.dart';
 
 export 'package:endurain/features/analytics/models/analytics_extended_models.dart';
+export 'package:endurain/features/analytics/models/athlete_settings_record.dart';
 
 /// Top-level sections exposed in the Mobile Analytics screen.
 enum AnalyticsSection {

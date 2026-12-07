@@ -11,6 +11,7 @@ import 'package:endurain/core/utils/platform_utils.dart';
 import 'package:endurain/features/analytics/controllers/analytics_controller.dart';
 import 'package:endurain/features/analytics/models/analytics_models.dart';
 import 'package:endurain/features/analytics/widgets/analytics_formatters.dart';
+import 'package:endurain/features/analytics/widgets/athlete_settings_card.dart';
 import 'package:endurain/features/analytics/widgets/heatmap_panel_widget.dart';
 import 'package:endurain/features/analytics/widgets/pmc_chart_widget.dart';
 import 'package:endurain/features/analytics/widgets/progressions_panel_widget.dart';
@@ -232,10 +233,24 @@ class _AnalyticsScreenState extends State<AnalyticsScreen>
     }
 
     return switch (_controller.selectedSection) {
-      AnalyticsSection.fitness => PmcChartWidget(
-        data: _controller.fitnessTrend,
-        selectedDays: _controller.timeframeDays,
-        onDaysChanged: (days) => unawaited(_controller.setTimeframeDays(days)),
+      AnalyticsSection.fitness => Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          PmcChartWidget(
+            data: _controller.fitnessTrend,
+            selectedDays: _controller.timeframeDays,
+            onDaysChanged: (days) =>
+                unawaited(_controller.setTimeframeDays(days)),
+          ),
+          const SizedBox(height: UIConstants.paddingMedium),
+          AthleteSettingsCard(
+            records: _controller.athleteSettings,
+            isBusy: _controller.isSavingAthleteSettings,
+            onCreate: _controller.createAthleteSettings,
+            onUpdate: _controller.updateAthleteSettings,
+            onDelete: _controller.deleteAthleteSettings,
+          ),
+        ],
       ),
       AnalyticsSection.zones => ZonesPanelWidget(
         data: _controller.zoneDistribution,

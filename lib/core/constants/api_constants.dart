@@ -19,6 +19,9 @@ class ApiConstants {
   /// server returned as `device_id` at an earlier sign-in.
   static const String deviceIdHeader = 'X-Device-Id';
 
+  /// Header used for optimistic concurrency on full-replacement `PUT` requests.
+  static const String ifMatchHeader = 'If-Match';
+
   // Response headers of a `202` and of a job read.
   static const String contentLocationHeader = 'content-location';
   static const String retryAfterHeader = 'retry-after';

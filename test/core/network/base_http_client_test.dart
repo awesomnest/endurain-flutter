@@ -211,7 +211,7 @@ void main() {
       });
     });
 
-    group('low-level get/post', () {
+    group('low-level get/post/send', () {
       test('returns raw response for caller inspection', () async {
         final client = BaseHttpClient(
           httpClient: MockClient((_) async => http.Response('OK', 204)),
@@ -223,6 +223,76 @@ void main() {
 
         expect(response.statusCode, 204);
         expect(response.body, 'OK');
+      });
+
+      test('send supports PUT with body and If-Match extra header', () async {
+        http.Request? captured;
+        final client = BaseHttpClient(
+          httpClient: MockClient((request) async {
+            captured = request;
+            return http.Response('{"version":2}', 200);
+          }),
+        );
+
+        final response = await client.send(
+          'PUT',
+          Uri.parse('https://example.test/item/1'),
+          extraHeaders: {
+            ApiConstants.contentTypeHeader: ApiConstants.contentTypeJson,
+            ApiConstants.ifMatchHeader: '"1"',
+          },
+          body: '{"max_hr":190}',
+        );
+
+        expect(response.statusCode, 200);
+        expect(captured!.method, 'PUT');
+        expect(captured!.headers[ApiConstants.ifMatchHeader], '"1"');
+        expect(
+          captured!.headers[ApiConstants.clientTypeHeader],
+          ApiConstants.clientTypeValue,
+        );
+        expect(captured!.body, '{"max_hr":190}');
+      });
+
+      test('send supports DELETE with default and extra headers', () async {
+        http.Request? captured;
+        final client = BaseHttpClient(
+          httpClient: MockClient((request) async {
+            captured = request;
+            return http.Response('', 204);
+          }),
+        );
+
+        final response = await client.send(
+          'DELETE',
+          Uri.parse('https://example.test/item/1'),
+          extraHeaders: {'X-Trace': 'abc'},
+        );
+
+        expect(response.statusCode, 204);
+        expect(captured!.method, 'DELETE');
+        expect(captured!.headers['X-Trace'], 'abc');
+        expect(
+          captured!.headers[ApiConstants.clientTypeHeader],
+          ApiConstants.clientTypeValue,
+        );
+      });
+
+      test('send rejects unsupported HTTP methods', () {
+        final client = BaseHttpClient(
+          httpClient: MockClient((_) async => http.Response('', 200)),
+        );
+
+        expect(
+          () => client.send('PATCH', Uri.parse('https://example.test/item/1')),
+          throwsA(
+            isA<AppException>().having(
+              (e) => e.code,
+              'code',
+              AppErrorCode.unsupportedHttpMethod,
+            ),
+          ),
+        );
       });
     });
 

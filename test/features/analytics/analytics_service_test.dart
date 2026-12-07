@@ -13,9 +13,16 @@ class _FakeApiClient extends ApiClient {
 
   final List<String> getEndpoints = <String>[];
   final List<String> postEndpoints = <String>[];
+  final List<String> putEndpoints = <String>[];
+  final List<String> deleteEndpoints = <String>[];
+  Map<String, dynamic>? lastPostBody;
+  Map<String, dynamic>? lastPutBody;
+  Map<String, String>? lastPutHeaders;
 
   Map<String, dynamic> Function(String endpoint)? onGet;
   Map<String, dynamic> Function(String endpoint)? onPost;
+  Map<String, dynamic> Function(String endpoint)? onPut;
+  void Function(String endpoint)? onDelete;
 
   @override
   Future<Map<String, dynamic>> getJsonObject(
@@ -37,7 +44,35 @@ class _FakeApiClient extends ApiClient {
     String? expectedProfileId,
   }) async {
     postEndpoints.add(endpoint);
+    lastPostBody = body;
     return onPost!(endpoint);
+  }
+
+  @override
+  Future<Map<String, dynamic>> putJsonObject(
+    String endpoint, {
+    Map<String, dynamic>? body,
+    Map<String, String>? extraHeaders,
+    required AppErrorCode failureCode,
+    String? expectedOrigin,
+    String? expectedProfileId,
+  }) async {
+    putEndpoints.add(endpoint);
+    lastPutBody = body;
+    lastPutHeaders = extraHeaders;
+    return onPut!(endpoint);
+  }
+
+  @override
+  Future<void> delete(
+    String endpoint, {
+    Map<String, String>? extraHeaders,
+    required AppErrorCode failureCode,
+    String? expectedOrigin,
+    String? expectedProfileId,
+  }) async {
+    deleteEndpoints.add(endpoint);
+    onDelete?.call(endpoint);
   }
 }
 
@@ -592,6 +627,142 @@ void main() {
         throwsA(isA<AppException>()),
       );
     });
+
+    test(
+      'fetches, creates, updates (with If-Match), and deletes athlete settings',
+      () async {
+        apiClient.onGet = (_) => <String, dynamic>{
+          'items': [
+            {
+              'id': 'as-1',
+              'effective_from': '2026-03-01',
+              'max_hr': 192,
+              'resting_hr': 50,
+              'lthr': 174,
+              'ftp_watts': 275,
+              'running_threshold_pace_sec_km': 255,
+              'weight_kg': 71.5,
+              'version': 3,
+            },
+          ],
+        };
+
+        final listed = await service.fetchAthleteSettings();
+        expect(
+          apiClient.getEndpoints.last,
+          '/api/v1/analytics/athlete-settings?page_number=1&num_records=50',
+        );
+        expect(listed, hasLength(1));
+        expect(listed.single.id, 'as-1');
+        expect(listed.single.effectiveFrom, '2026-03-01');
+        expect(listed.single.maxHr, 192);
+        expect(listed.single.restingHr, 50);
+        expect(listed.single.lthr, 174);
+        expect(listed.single.ftpWatts, 275);
+        expect(listed.single.runningThresholdPaceSecKm, 255);
+        expect(listed.single.weightKg, 71.5);
+        expect(listed.single.version, 3);
+
+        apiClient.onPost = (_) => <String, dynamic>{
+          'id': 'as-2',
+          'effective_from': '2026-06-01',
+          'max_hr': 190,
+          'resting_hr': 48,
+          'lthr': null,
+          'ftp_watts': 280,
+          'running_threshold_pace_sec_km': null,
+          'weight_kg': 70.0,
+          'version': 1,
+        };
+        final created = await service.createAthleteSettings(
+          effectiveFrom: '2026-06-01',
+          maxHr: 190,
+          restingHr: 48,
+          ftpWatts: 280,
+          weightKg: 70.0,
+        );
+        expect(
+          apiClient.postEndpoints.last,
+          '/api/v1/analytics/athlete-settings',
+        );
+        expect(apiClient.lastPostBody, {
+          'effective_from': '2026-06-01',
+          'max_hr': 190,
+          'resting_hr': 48,
+          'lthr': null,
+          'ftp_watts': 280,
+          'running_threshold_pace_sec_km': null,
+          'weight_kg': 70.0,
+          'hr_zones_json': null,
+          'power_zones_json': null,
+          'pace_zones_json': null,
+        });
+        expect(created.id, 'as-2');
+
+        apiClient.onPut = (_) => <String, dynamic>{
+          'id': 'as-2',
+          'effective_from': '2026-06-01',
+          'max_hr': 191,
+          'resting_hr': 47,
+          'lthr': 173,
+          'ftp_watts': 285,
+          'running_threshold_pace_sec_km': 250,
+          'weight_kg': 69.5,
+          'version': 2,
+        };
+        final updated = await service.updateAthleteSettings(
+          'as-2',
+          effectiveFrom: '2026-06-01',
+          maxHr: 191,
+          restingHr: 47,
+          lthr: 173,
+          ftpWatts: 285,
+          runningThresholdPaceSecKm: 250,
+          weightKg: 69.5,
+          version: 1,
+        );
+        expect(
+          apiClient.putEndpoints.last,
+          '/api/v1/analytics/athlete-settings/as-2',
+        );
+        expect(apiClient.lastPutHeaders, {'If-Match': '"1"'});
+        expect(apiClient.lastPutBody, {
+          'effective_from': '2026-06-01',
+          'max_hr': 191,
+          'resting_hr': 47,
+          'lthr': 173,
+          'ftp_watts': 285,
+          'running_threshold_pace_sec_km': 250,
+          'weight_kg': 69.5,
+          'hr_zones_json': null,
+          'power_zones_json': null,
+          'pace_zones_json': null,
+        });
+        expect(updated.version, 2);
+
+        await service.deleteAthleteSettings('as-2');
+        expect(
+          apiClient.deleteEndpoints.last,
+          '/api/v1/analytics/athlete-settings/as-2',
+        );
+
+        // Invalid required int throws AppException
+        apiClient.onGet = (_) => <String, dynamic>{
+          'items': [
+            {
+              'id': 'as-bad',
+              'effective_from': '2026-06-01',
+              'max_hr': 'bad',
+              'resting_hr': 50,
+            },
+          ],
+        };
+        await expectLater(
+          service.fetchAthleteSettings(),
+          throwsA(isA<AppException>()),
+        );
+      },
+    );
   });
 
   group('AnalyticsModule', () {

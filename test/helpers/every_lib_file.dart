@@ -158,6 +158,7 @@ export 'package:endurain/features/activity/services/recording_point_batcher.dart
 export 'package:endurain/features/activity/services/recording_sensor_session.dart';
 export 'package:endurain/features/activity/services/recording_session_recovery.dart';
 export 'package:endurain/features/activity/services/sensor_reading_buffer.dart';
+export 'package:endurain/features/activity/services/shared_file_ingestion_service.dart';
 export 'package:endurain/features/activity/services/start_countdown.dart';
 export 'package:endurain/features/activity/services/start_countdown_platform_adapter.dart';
 export 'package:endurain/features/activity/widgets/activity_completion_summary.dart';
@@ -177,10 +178,13 @@ export 'package:endurain/features/analytics/controllers/analytics_controller.dar
 export 'package:endurain/features/analytics/models/analytics_extended_models.dart';
 export 'package:endurain/features/analytics/models/analytics_models.dart';
 export 'package:endurain/features/analytics/models/analytics_rewind_models.dart';
+export 'package:endurain/features/analytics/models/athlete_settings_record.dart';
 export 'package:endurain/features/analytics/screens/analytics_screen.dart';
 export 'package:endurain/features/analytics/services/analytics_service.dart';
 export 'package:endurain/features/analytics/services/polyline_decoder.dart';
 export 'package:endurain/features/analytics/widgets/analytics_formatters.dart';
+export 'package:endurain/features/analytics/widgets/athlete_settings_card.dart';
+export 'package:endurain/features/analytics/widgets/athlete_settings_editor_dialog.dart';
 export 'package:endurain/features/analytics/widgets/heatmap_panel_widget.dart';
 export 'package:endurain/features/analytics/widgets/pmc_chart_widget.dart';
 export 'package:endurain/features/analytics/widgets/progressions_panel_widget.dart';

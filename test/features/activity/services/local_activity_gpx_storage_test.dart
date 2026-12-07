@@ -173,5 +173,22 @@ void main() {
       await storage.delete(fileName);
       expect(await storage.exists(fileName), isFalse);
     });
+
+    test('writes and deletes .tcx files atomically', () async {
+      final bytes = Uint8List.fromList('<TrainingCenterDatabase/>'.codeUnits);
+      final fileName = await storage.writeBytes(
+        id: 'shared_tcx_1',
+        bytes: bytes,
+        extension: '.tcx',
+      );
+
+      expect(fileName, 'shared_tcx_1.tcx');
+      expect(await storage.exists(fileName), isTrue);
+      final filePath = await storage.readFilePath(fileName);
+      expect(File(filePath).readAsBytesSync(), bytes);
+
+      await storage.delete(fileName);
+      expect(await storage.exists(fileName), isFalse);
+    });
   });
 }

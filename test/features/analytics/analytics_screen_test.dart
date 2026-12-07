@@ -30,6 +30,27 @@ class _ScreenFakeAnalyticsService extends AnalyticsService {
   int lastYearRequested = 2026;
 
   @override
+  Future<List<AthleteSettingsRecord>> fetchAthleteSettings({
+    int pageNumber = 1,
+    int numRecords = 50,
+  }) async {
+    if (emptyMode) return const <AthleteSettingsRecord>[];
+    return const [
+      AthleteSettingsRecord(
+        id: 'as-1',
+        effectiveFrom: '2026-04-01',
+        maxHr: 190,
+        restingHr: 52,
+        lthr: 172,
+        ftpWatts: 265,
+        runningThresholdPaceSecKm: 255,
+        weightKg: 71.0,
+        version: 1,
+      ),
+    ];
+  }
+
+  @override
   Future<FitnessTrendData> getFitnessTrend({
     int days = 180,
     AnalyticsSportFilter sportCategory = AnalyticsSportFilter.all,

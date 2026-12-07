@@ -1,4 +1,5 @@
 import 'package:endurain/core/config/app_config.dart';
+import 'package:endurain/core/constants/api_constants.dart';
 import 'package:endurain/core/models/app_exception.dart';
 import 'package:endurain/core/network/api_client.dart';
 import 'package:endurain/features/analytics/models/analytics_models.dart';
@@ -194,6 +195,114 @@ class AnalyticsService {
       failureCode: AppErrorCode.unexpectedResponseFormat,
     );
     return _parse(json, RecomputeResult.fromJson);
+  }
+
+  /// Lists effective-dated athlete threshold profiles, newest effective date
+  /// first.
+  Future<List<AthleteSettingsRecord>> fetchAthleteSettings({
+    int pageNumber = 1,
+    int numRecords = 50,
+  }) async {
+    final json = await _apiClient.getJsonObject(
+      _endpoint(
+        'athlete-settings',
+        queryParameters: {
+          'page_number': '$pageNumber',
+          'num_records': '$numRecords',
+        },
+      ),
+      failureCode: AppErrorCode.unexpectedResponseFormat,
+    );
+    return _parseItems(json, AthleteSettingsRecord.fromJson);
+  }
+
+  /// Creates a new effective-dated athlete threshold profile.
+  Future<AthleteSettingsRecord> createAthleteSettings({
+    required String effectiveFrom,
+    required int maxHr,
+    required int restingHr,
+    int? lthr,
+    int? ftpWatts,
+    int? runningThresholdPaceSecKm,
+    double? weightKg,
+  }) async {
+    final json = await _apiClient.postJsonObject(
+      _endpoint('athlete-settings'),
+      body: _athleteSettingsBody(
+        effectiveFrom: effectiveFrom,
+        maxHr: maxHr,
+        restingHr: restingHr,
+        lthr: lthr,
+        ftpWatts: ftpWatts,
+        runningThresholdPaceSecKm: runningThresholdPaceSecKm,
+        weightKg: weightKg,
+      ),
+      failureCode: AppErrorCode.unexpectedResponseFormat,
+    );
+    return _parse(json, AthleteSettingsRecord.fromJson);
+  }
+
+  /// Replaces an existing athlete threshold profile with optimistic concurrency
+  /// via `If-Match: "\"$version\""`.
+  Future<AthleteSettingsRecord> updateAthleteSettings(
+    String settingsId, {
+    required String effectiveFrom,
+    required int maxHr,
+    required int restingHr,
+    int? lthr,
+    int? ftpWatts,
+    int? runningThresholdPaceSecKm,
+    double? weightKg,
+    required int version,
+  }) async {
+    final encodedId = Uri.encodeComponent(settingsId);
+    final json = await _apiClient.putJsonObject(
+      _endpoint('athlete-settings/$encodedId'),
+      body: _athleteSettingsBody(
+        effectiveFrom: effectiveFrom,
+        maxHr: maxHr,
+        restingHr: restingHr,
+        lthr: lthr,
+        ftpWatts: ftpWatts,
+        runningThresholdPaceSecKm: runningThresholdPaceSecKm,
+        weightKg: weightKg,
+      ),
+      extraHeaders: {ApiConstants.ifMatchHeader: '"$version"'},
+      failureCode: AppErrorCode.unexpectedResponseFormat,
+    );
+    return _parse(json, AthleteSettingsRecord.fromJson);
+  }
+
+  /// Deletes an effective-dated athlete threshold profile by [settingsId].
+  Future<void> deleteAthleteSettings(String settingsId) async {
+    final encodedId = Uri.encodeComponent(settingsId);
+    await _apiClient.delete(
+      _endpoint('athlete-settings/$encodedId'),
+      failureCode: AppErrorCode.unexpectedResponseFormat,
+    );
+  }
+
+  Map<String, dynamic> _athleteSettingsBody({
+    required String effectiveFrom,
+    required int maxHr,
+    required int restingHr,
+    int? lthr,
+    int? ftpWatts,
+    int? runningThresholdPaceSecKm,
+    double? weightKg,
+  }) {
+    return <String, dynamic>{
+      'effective_from': effectiveFrom,
+      'max_hr': maxHr,
+      'resting_hr': restingHr,
+      'lthr': lthr,
+      'ftp_watts': ftpWatts,
+      'running_threshold_pace_sec_km': runningThresholdPaceSecKm,
+      'weight_kg': weightKg,
+      'hr_zones_json': null,
+      'power_zones_json': null,
+      'pace_zones_json': null,
+    };
   }
 
   String _endpoint(String path, {Map<String, String>? queryParameters}) {

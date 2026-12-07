@@ -30,9 +30,8 @@ internal fun ActiveScreen(
     val ending = state.phase == WorkoutPhase.Ending
     var confirmingEnd by remember { mutableStateOf(false) }
     if (ambient.isAmbient) {
-        // Only the elapsed time, dimmed: Health Services batches the other
-        // metrics in ambient mode, so they could be stale, and there are no
-        // buttons to press with the screen off.
+        // Burn-in-safe dimmed metrics layout (elapsed time, pace/speed, live
+        // HR + zone, distance) without interactive controls while in AOD mode.
         ScreenScaffold { contentPadding -> ActiveMetricsPage(state, ambient, paused, ending, contentPadding) }
         return
     }

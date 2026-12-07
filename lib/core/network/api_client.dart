@@ -255,23 +255,62 @@ class ApiClient {
     expectedProfileId: expectedProfileId,
   );
 
+  /// Sends an authenticated `PUT` with a JSON [body] and optional
+  /// [extraHeaders] (such as `If-Match`) and returns the decoded JSON object.
+  Future<Map<String, dynamic>> putJsonObject(
+    String endpoint, {
+    Map<String, dynamic>? body,
+    Map<String, String>? extraHeaders,
+    required AppErrorCode failureCode,
+    String? expectedOrigin,
+    String? expectedProfileId,
+  }) => _sendJsonForObject(
+    'PUT',
+    endpoint,
+    body: body,
+    extraHeaders: extraHeaders,
+    failureCode: failureCode,
+    expectedOrigin: expectedOrigin,
+    expectedProfileId: expectedProfileId,
+  );
+
+  /// Sends an authenticated `DELETE` and verifies a `2xx` status (e.g. `204`).
+  Future<void> delete(
+    String endpoint, {
+    Map<String, String>? extraHeaders,
+    required AppErrorCode failureCode,
+    String? expectedOrigin,
+    String? expectedProfileId,
+  }) => _sendAndDecode<void>(
+    'DELETE',
+    endpoint,
+    extraHeaders: extraHeaders,
+    failureCode: failureCode,
+    decode: (_) {},
+    expectedOrigin: expectedOrigin,
+    expectedProfileId: expectedProfileId,
+  );
+
   Future<Map<String, dynamic>> _sendJsonForObject(
     String method,
     String endpoint, {
     Map<String, dynamic>? body,
+    Map<String, String>? extraHeaders,
     required AppErrorCode failureCode,
     String? expectedOrigin,
     String? expectedProfileId,
   }) async {
+    final mergedHeaders = body == null
+        ? extraHeaders
+        : {
+            ApiConstants.contentTypeHeader: ApiConstants.contentTypeJson,
+            ...?extraHeaders,
+          };
     return _sendAndDecode(
       method,
       endpoint,
       body: body == null ? null : jsonEncode(body),
-      extraHeaders: body == null
-          ? null
-          : const {
-              ApiConstants.contentTypeHeader: ApiConstants.contentTypeJson,
-            },
+      extraHeaders: mergedHeaders,
       failureCode: failureCode,
       decode: ApiResponse.decodeJsonObject,
       expectedOrigin: expectedOrigin,

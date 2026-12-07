@@ -107,6 +107,92 @@ void main() {
       },
     );
 
+    test(
+      'putJsonObject sends JSON body with If-Match and decodes the response',
+      () async {
+        final storage = SecureStorageService();
+        await _seedSession(storage);
+        final requests = <http.Request>[];
+        final client = ApiClient(
+          storage: storage,
+          authService: AuthService(storage: storage),
+          baseClient: BaseHttpClient(
+            httpClient: MockClient((request) async {
+              requests.add(request);
+              return http.Response('{"id":"s1","version":2}', 200);
+            }),
+          ),
+        );
+
+        final data = await client.putJsonObject(
+          '/api/v1/analytics/athlete-settings/s1',
+          body: {'max_hr': 192, 'resting_hr': 50},
+          extraHeaders: {'If-Match': '"1"'},
+          failureCode: AppErrorCode.unexpectedResponseFormat,
+        );
+
+        expect(data['version'], 2);
+        expect(requests.single.method, 'PUT');
+        expect(requests.single.headers['Authorization'], 'Bearer access-1');
+        expect(requests.single.headers['If-Match'], '"1"');
+        expect(
+          requests.single.headers['Content-Type'],
+          startsWith('application/json'),
+        );
+        expect(jsonDecode(requests.single.body), {
+          'max_hr': 192,
+          'resting_hr': 50,
+        });
+      },
+    );
+
+    test(
+      'delete accepts 204 No Content and surfaces non-2xx failures',
+      () async {
+        final storage = SecureStorageService();
+        await _seedSession(storage);
+        final requests = <http.Request>[];
+        var nextStatus = 204;
+        final client = ApiClient(
+          storage: storage,
+          authService: AuthService(storage: storage),
+          baseClient: BaseHttpClient(
+            httpClient: MockClient((request) async {
+              requests.add(request);
+              return http.Response(
+                nextStatus == 204 ? '' : '{"detail":"not found"}',
+                nextStatus,
+              );
+            }),
+          ),
+        );
+
+        await client.delete(
+          '/api/v1/analytics/athlete-settings/s1',
+          failureCode: AppErrorCode.unexpectedResponseFormat,
+        );
+        expect(requests.single.method, 'DELETE');
+        expect(requests.single.headers['Authorization'], 'Bearer access-1');
+
+        nextStatus = 404;
+        await expectLater(
+          client.delete(
+            '/api/v1/analytics/athlete-settings/s1',
+            failureCode: AppErrorCode.unexpectedResponseFormat,
+          ),
+          throwsA(
+            isA<AppException>()
+                .having(
+                  (e) => e.code,
+                  'code',
+                  AppErrorCode.unexpectedResponseFormat,
+                )
+                .having((e) => e.statusCode, 'statusCode', 404),
+          ),
+        );
+      },
+    );
+
     test('refreshes the token and retries once after a 401', () async {
       final storage = SecureStorageService();
       await _seedSession(storage);

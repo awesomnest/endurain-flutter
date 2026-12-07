@@ -20,11 +20,13 @@ class WatchSettingsController extends SafeNotifier {
     required LocalActivityRepository localActivities,
     required WatchSettingsRepository settingsRepository,
     Future<WatchSettings> Function()? readBaseSettings,
+    Future<({int maxHr, int restingHr})?> Function()? fetchServerHrZones,
   }) : _transport = transport,
        _routeService = routeService,
        _localActivities = localActivities,
        _settingsRepository = settingsRepository,
-       _readBaseSettings = readBaseSettings;
+       _readBaseSettings = readBaseSettings,
+       _fetchServerHrZones = fetchServerHrZones;
 
   static const int _routeActivityPageLimit = 50;
 
@@ -33,11 +35,13 @@ class WatchSettingsController extends SafeNotifier {
   final LocalActivityRepository _localActivities;
   final WatchSettingsRepository _settingsRepository;
   final Future<WatchSettings> Function()? _readBaseSettings;
+  final Future<({int maxHr, int restingHr})?> Function()? _fetchServerHrZones;
 
   StreamSubscription<WatchTransportEvent>? _eventSubscription;
 
   bool _isLoaded = false;
   bool _isSaving = false;
+  bool _isSyncingServerHrZones = false;
   String? _busyRouteId;
   WatchLinkStatus _linkStatus = WatchLinkStatus.unsupported;
   int? _maxHr;
@@ -51,6 +55,8 @@ class WatchSettingsController extends SafeNotifier {
 
   bool get isLoaded => _isLoaded;
   bool get isSaving => _isSaving;
+  bool get isSyncingServerHrZones => _isSyncingServerHrZones;
+  bool get canSyncHrZonesFromServer => _fetchServerHrZones != null;
   String? get busyRouteId => _busyRouteId;
   WatchLinkStatus get linkStatus => _linkStatus;
   int? get maxHr => _maxHr;
@@ -85,6 +91,9 @@ class WatchSettingsController extends SafeNotifier {
       _pushedRouteIds = Set<String>.of(prefs.pushedRouteIds);
       _gpxActivities = results[2]! as List<LocalActivityRecord>;
       _errorMessage = null;
+      if (_maxHr == null && _restingHr == null && _fetchServerHrZones != null) {
+        await _autoPopulateHrZonesFromServer();
+      }
     } catch (_) {
       if (isDisposed) {
         return;
@@ -186,6 +195,115 @@ class WatchSettingsController extends SafeNotifier {
         notify();
       }
     }
+  }
+
+  /// Fetches the latest athlete HR zone thresholds from the Endurain server,
+  /// saves them locally, and immediately publishes them to the paired watch.
+  Future<bool> syncHrZonesFromServer() async {
+    final fetch = _fetchServerHrZones;
+    if (fetch == null || _isSyncingServerHrZones || _isSaving) {
+      return false;
+    }
+
+    _isSyncingServerHrZones = true;
+    _errorMessage = null;
+    _statusMessage = null;
+    notify();
+
+    try {
+      final zones = await fetch();
+      if (isDisposed) {
+        return false;
+      }
+      if (zones == null) {
+        _errorMessage = 'No athlete HR settings found on server.';
+        return false;
+      }
+      final validationError = _validateSettings(
+        maxHr: zones.maxHr,
+        restingHr: zones.restingHr,
+        directUploadUrl: _directUploadUrl,
+      );
+      if (validationError != null) {
+        _errorMessage = validationError;
+        return false;
+      }
+      await _persistAndPublishHrZones(
+        maxHr: zones.maxHr,
+        restingHr: zones.restingHr,
+      );
+      if (isDisposed) {
+        return true;
+      }
+      _maxHr = zones.maxHr;
+      _restingHr = zones.restingHr;
+      _statusMessage = 'HR zones synced from server and sent to watch.';
+      return true;
+    } catch (_) {
+      if (!isDisposed) {
+        _errorMessage = 'Could not sync HR zones from server.';
+      }
+      return false;
+    } finally {
+      if (!isDisposed) {
+        _isSyncingServerHrZones = false;
+        notify();
+      }
+    }
+  }
+
+  Future<void> _autoPopulateHrZonesFromServer() async {
+    try {
+      final zones = await _fetchServerHrZones?.call();
+      if (isDisposed || zones == null) {
+        return;
+      }
+      final validationError = _validateSettings(
+        maxHr: zones.maxHr,
+        restingHr: zones.restingHr,
+        directUploadUrl: _directUploadUrl,
+      );
+      if (validationError != null) {
+        return;
+      }
+      await _persistAndPublishHrZones(
+        maxHr: zones.maxHr,
+        restingHr: zones.restingHr,
+      );
+      if (isDisposed) {
+        return;
+      }
+      _maxHr = zones.maxHr;
+      _restingHr = zones.restingHr;
+      _statusMessage = 'HR zones synced from server and sent to watch.';
+    } catch (_) {
+      // Best-effort on load (guest mode, offline, or unconfigured server).
+    }
+  }
+
+  Future<void> _persistAndPublishHrZones({
+    required int maxHr,
+    required int restingHr,
+  }) async {
+    await _settingsRepository.saveSettings(
+      maxHr: maxHr,
+      restingHr: restingHr,
+      directUploadUrl: _directUploadUrl,
+      directUploadApiKey: _directUploadApiKey,
+    );
+    final base =
+        await _readBaseSettings?.call() ??
+        const WatchSettings(autoPauseEnabled: false, autoPauseDelaySeconds: 5);
+    await _transport.publishSettings(
+      WatchSettings(
+        autoPauseEnabled: base.autoPauseEnabled,
+        autoPauseDelaySeconds: base.autoPauseDelaySeconds,
+        maxHr: maxHr,
+        restingHr: restingHr,
+        directUploadUrl: _directUploadUrl,
+        directUploadApiKey: _directUploadApiKey,
+      ),
+    );
   }
 
   /// Reads the GPX file for [record], simplifies it via [WatchRouteService],

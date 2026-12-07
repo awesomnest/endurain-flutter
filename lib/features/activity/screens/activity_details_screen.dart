@@ -276,7 +276,7 @@ class _ActivityDetailsScreenState extends State<ActivityDetailsScreen>
   Future<_ActivityRouteMapData?> _loadRouteMap(
     LocalActivityRecord record,
   ) async {
-    if (record.gpxFileName.toLowerCase().endsWith('.fit')) {
+    if (!record.gpxFileName.toLowerCase().endsWith('.gpx')) {
       return null;
     }
     final provider = widget.tileServerUrlProvider;

@@ -182,10 +182,16 @@ class WorkoutScreensTest {
     }
 
     @Test
-    fun ambientModeShowsOnlyTheElapsedTime() {
-        showActive(activeState(), ambient = AmbientState(isAmbient = true))
+    fun ambientModeShowsDimmedCoreMetricsWithoutInteractiveControls() {
+        val state = activeState().copy(hrZone = HrZone.Z3)
+        showActive(state, ambient = AmbientState(isAmbient = true, updateCount = 1))
+        val resources = compose.activity.resources
 
-        compose.onNode(hasText(compose.activity.resources.distanceText(2_400.0))).assertDoesNotExist()
+        compose.onNode(hasText("00:00")).assertExists()
+        compose.onNode(hasText(resources.paceOrSpeedMetric(WatchActivityType.RUN, 3.0).text)).assertExists()
+        compose.onNode(hasText(string(R.string.heart_rate_display, 142))).assertExists()
+        compose.onNode(hasText("Z3")).assertExists()
+        compose.onNode(hasText(resources.distanceText(2_400.0))).assertExists()
         compose.onNode(hasText(string(R.string.pause))).assertDoesNotExist()
     }
 

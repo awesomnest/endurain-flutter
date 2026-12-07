@@ -1,9 +1,13 @@
 package com.endurain.endurain.wear
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
@@ -22,16 +26,26 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.wear.compose.material3.MaterialTheme
 import androidx.wear.compose.material3.Text
 import com.endurain.endurain.watchlink.WatchSport
 import kotlinx.coroutines.delay
 
+private const val AMBIENT_PRIMARY_ALPHA = 0.78f
+private const val AMBIENT_SECONDARY_ALPHA = 0.62f
+private const val AMBIENT_MUTED_ALPHA = 0.48f
+private const val AMBIENT_SHIFT_PX = 2
+
 /**
  * Primary live workout metrics page: elapsed time, pace or speed,
  * zone-colored heart rate + `Z1..Z5` badge, distance, optional live BLE
  * cadence/power, optional lap split readout, and at most one note.
+ *
+ * In Always-On Display (ambient) mode, renders a burn-in-safe dimmed
+ * low-alpha layout on pure black with subtle per-update pixel shifting,
+ * showing elapsed time, pace/speed, live HR + zone (`Z1..Z5`), and distance.
  */
 @Composable
 internal fun ActiveMetricsPage(
@@ -53,52 +67,95 @@ internal fun ActiveMetricsPage(
     val elapsed = WorkoutFormat.duration(state.recording?.elapsedMillis(now) ?: 0)
     val resources = LocalResources.current
     val activeSport = state.sport ?: state.activityType?.let(WatchSport::fromActivityType)
-    CenteredColumn(contentPadding, Arrangement.Center) {
-        activeSport?.let {
-            Text(
-                stringResource(it.label),
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
+    val isAmbient = ambient.isAmbient
+    val ambientShift =
+        if (isAmbient) {
+            when (ambient.updateCount % 4) {
+                0 -> IntOffset(-AMBIENT_SHIFT_PX, -AMBIENT_SHIFT_PX)
+                1 -> IntOffset(AMBIENT_SHIFT_PX, -AMBIENT_SHIFT_PX)
+                2 -> IntOffset(AMBIENT_SHIFT_PX, AMBIENT_SHIFT_PX)
+                else -> IntOffset(-AMBIENT_SHIFT_PX, AMBIENT_SHIFT_PX)
+            }
+        } else {
+            IntOffset.Zero
+        }
+    val containerModifier =
+        if (isAmbient) {
+            Modifier
+                .fillMaxSize()
+                .background(Color.Black)
+                .offset { ambientShift }
+        } else {
+            Modifier.fillMaxSize()
+        }
+    val ambientSecondaryColor = Color.White.copy(alpha = AMBIENT_SECONDARY_ALPHA)
+    Box(modifier = containerModifier) {
+        CenteredColumn(contentPadding, Arrangement.Center) {
+            activeSport?.let {
+                Text(
+                    stringResource(it.label),
+                    style = MaterialTheme.typography.labelSmall,
+                    color =
+                        if (isAmbient) {
+                            Color.White.copy(alpha = AMBIENT_MUTED_ALPHA)
+                        } else {
+                            MaterialTheme.colorScheme.onSurfaceVariant
+                        },
+                )
+            }
+            MetricLine(
+                MetricText(elapsed, elapsed),
+                style = MaterialTheme.typography.numeralSmall,
+                color =
+                    when {
+                        isAmbient -> Color.White.copy(alpha = AMBIENT_PRIMARY_ALPHA)
+                        paused -> MaterialTheme.colorScheme.tertiary
+                        else -> MaterialTheme.colorScheme.primary
+                    },
             )
+            val missing = state.missingMetrics
+            if (WorkoutMetric.SPEED !in missing && activeSport != WatchSport.STRENGTH) {
+                activeSport?.let {
+                    MetricLine(
+                        metric = resources.paceOrSpeedMetric(it, shownSpeed(state)),
+                        color = if (isAmbient) ambientSecondaryColor else MaterialTheme.colorScheme.onSurface,
+                    )
+                }
+            }
+            if (WorkoutMetric.HEART_RATE !in missing || state.externalHrConnected) {
+                HeartRateRow(state = state, isAmbient = isAmbient)
+            }
+            if (WorkoutMetric.DISTANCE !in missing && activeSport != WatchSport.STRENGTH) {
+                MetricLine(
+                    metric = resources.distanceMetric(state.distanceMeters),
+                    color = if (isAmbient) ambientSecondaryColor else MaterialTheme.colorScheme.onSurface,
+                )
+            }
+            if (isAmbient) return@CenteredColumn
+            ExternalSensorRow(cadenceRpm = state.cadenceRpm, powerWatts = state.powerWatts)
+            if (state.lapCount > 0) {
+                val split = WorkoutFormat.duration(state.lastLapDurationMillis ?: 0L)
+                FootnoteText(stringResource(R.string.lap_counter, state.lapCount, split), maxLines = 1)
+            }
+            workoutNote(state, ending)?.let { FootnoteText(stringResource(it), maxLines = 1) }
         }
-        MetricLine(
-            MetricText(elapsed, elapsed),
-            style = MaterialTheme.typography.numeralSmall,
-            color =
-                when {
-                    ambient.isAmbient -> MaterialTheme.colorScheme.onSurfaceVariant
-                    paused -> MaterialTheme.colorScheme.tertiary
-                    else -> MaterialTheme.colorScheme.primary
-                },
-        )
-        // Ambient mode shows the elapsed time only: the other metrics Health
-        // Services batches there could be stale.
-        if (ambient.isAmbient) return@CenteredColumn
-        val missing = state.missingMetrics
-        if (WorkoutMetric.SPEED !in missing && activeSport != WatchSport.STRENGTH) {
-            activeSport?.let { MetricLine(resources.paceOrSpeedMetric(it, shownSpeed(state))) }
-        }
-        if (WorkoutMetric.HEART_RATE !in missing || state.externalHrConnected) {
-            HeartRateRow(state = state)
-        }
-        if (WorkoutMetric.DISTANCE !in missing && activeSport != WatchSport.STRENGTH) {
-            MetricLine(resources.distanceMetric(state.distanceMeters))
-        }
-        ExternalSensorRow(cadenceRpm = state.cadenceRpm, powerWatts = state.powerWatts)
-        if (state.lapCount > 0) {
-            val split = WorkoutFormat.duration(state.lastLapDurationMillis ?: 0L)
-            FootnoteText(stringResource(R.string.lap_counter, state.lapCount, split), maxLines = 1)
-        }
-        workoutNote(state, ending)?.let { FootnoteText(stringResource(it), maxLines = 1) }
     }
 }
 
 @Composable
-private fun HeartRateRow(state: WorkoutUiState) {
+private fun HeartRateRow(
+    state: WorkoutUiState,
+    isAmbient: Boolean = false,
+) {
     val resources = LocalResources.current
     val bpm = state.heartRateBpm
     val zone = state.hrZone ?: HrZoneCalculator.zoneFor(bpm)
-    val hrColor = zone?.color ?: MaterialTheme.colorScheme.onSurface
+    val hrColor =
+        if (isAmbient) {
+            Color.White.copy(alpha = AMBIENT_SECONDARY_ALPHA)
+        } else {
+            zone?.color ?: MaterialTheme.colorScheme.onSurface
+        }
     val description =
         if (bpm != null) {
             stringResource(R.string.heart_rate_description, bpm)
@@ -115,14 +172,26 @@ private fun HeartRateRow(state: WorkoutUiState) {
             description = description,
         )
         if (zone != null && bpm != null) {
+            val badgeModifier =
+                if (isAmbient) {
+                    // Hairline outline instead of solid fill for OLED burn-in safety.
+                    Modifier
+                        .border(
+                            width = 1.dp,
+                            color = Color.White.copy(alpha = AMBIENT_MUTED_ALPHA),
+                            shape = RoundedCornerShape(6.dp),
+                        )
+                        .padding(horizontal = 5.dp, vertical = 1.dp)
+                } else {
+                    Modifier
+                        .background(color = zone.color, shape = RoundedCornerShape(6.dp))
+                        .padding(horizontal = 5.dp, vertical = 1.dp)
+                }
             Text(
                 text = zone.badge,
                 style = MaterialTheme.typography.labelSmall,
-                color = Color.Black,
-                modifier =
-                    Modifier
-                        .background(color = zone.color, shape = RoundedCornerShape(6.dp))
-                        .padding(horizontal = 5.dp, vertical = 1.dp),
+                color = if (isAmbient) Color.White.copy(alpha = AMBIENT_SECONDARY_ALPHA) else Color.Black,
+                modifier = badgeModifier,
             )
         }
     }

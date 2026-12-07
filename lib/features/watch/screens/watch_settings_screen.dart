@@ -99,6 +99,15 @@ class _WatchSettingsScreenState extends State<WatchSettingsScreen>
     );
   }
 
+  Future<void> _syncHrZonesFromServer() async {
+    final synced = await _controller.syncHrZonesFromServer();
+    if (!mounted || !synced) {
+      return;
+    }
+    _maxHrController.text = _controller.maxHr?.toString() ?? '';
+    _restingHrController.text = _controller.restingHr?.toString() ?? '';
+  }
+
   @override
   Widget build(BuildContext context) {
     return AdaptiveScaffold(
@@ -124,6 +133,12 @@ class _WatchSettingsScreenState extends State<WatchSettingsScreen>
                 _HeartRateZonesSection(
                   maxHrController: _maxHrController,
                   restingHrController: _restingHrController,
+                  canSyncFromServer: _controller.canSyncHrZonesFromServer,
+                  isSyncingFromServer: _controller.isSyncingServerHrZones,
+                  onSyncFromServer:
+                      _controller.isSaving || _controller.isSyncingServerHrZones
+                      ? null
+                      : () => unawaited(_syncHrZonesFromServer()),
                 ),
                 const SizedBox(height: UIConstants.paddingStandard),
                 _DirectUploadSection(
@@ -221,10 +236,16 @@ class _HeartRateZonesSection extends StatelessWidget {
   const _HeartRateZonesSection({
     required this.maxHrController,
     required this.restingHrController,
+    required this.canSyncFromServer,
+    required this.isSyncingFromServer,
+    required this.onSyncFromServer,
   });
 
   final TextEditingController maxHrController;
   final TextEditingController restingHrController;
+  final bool canSyncFromServer;
+  final bool isSyncingFromServer;
+  final VoidCallback? onSyncFromServer;
 
   @override
   Widget build(BuildContext context) {
@@ -251,6 +272,18 @@ class _HeartRateZonesSection extends StatelessWidget {
                 keyboardType: TextInputType.number,
                 textInputAction: TextInputAction.next,
               ),
+              if (canSyncFromServer) ...[
+                const SizedBox(height: UIConstants.paddingMedium),
+                AdaptiveButton(
+                  key: const ValueKey<String>('watch-sync-server-hr-button'),
+                  label: isSyncingFromServer
+                      ? 'Syncing HR Zones...'
+                      : 'Sync HR Zones from Server',
+                  variant: AdaptiveButtonVariant.secondary,
+                  expand: true,
+                  onPressed: onSyncFromServer,
+                ),
+              ],
             ],
           ),
         ),

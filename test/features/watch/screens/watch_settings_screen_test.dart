@@ -298,4 +298,105 @@ void main() {
     expect(badUrl, isFalse);
     expect(transport.published, isEmpty);
   });
+
+  testWidgets(
+    'auto-populates HR zones from server on load when unset and publishes to watch',
+    (tester) async {
+      final controller = WatchSettingsController(
+        transport: transport,
+        routeService: WatchRouteService(transport: transport),
+        localActivities: localActivities,
+        settingsRepository: settingsRepository,
+        readBaseSettings: () async => const WatchSettings(
+          autoPauseEnabled: true,
+          autoPauseDelaySeconds: 10,
+        ),
+        fetchServerHrZones: () async => (maxHr: 194, restingHr: 49),
+      );
+      addTearDown(controller.dispose);
+
+      await tester.pumpWidget(
+        TestMaterialApp(child: WatchSettingsScreen(controller: controller)),
+      );
+      await tester.pumpAndSettle();
+
+      expect(controller.maxHr, 194);
+      expect(controller.restingHr, 49);
+      expect(transport.published.single.maxHr, 194);
+      expect(transport.published.single.restingHr, 49);
+      expect(find.text('194'), findsOneWidget);
+      expect(find.text('49'), findsOneWidget);
+      expect(find.text('Sync HR Zones from Server'), findsOneWidget);
+    },
+  );
+
+  testWidgets(
+    'Sync HR Zones from Server button fetches latest thresholds, updates fields, and publishes to watch',
+    (tester) async {
+      await settingsRepository.saveSettings(maxHr: 185, restingHr: 58);
+      const serverZones = (maxHr: 191, restingHr: 51);
+      final controller = WatchSettingsController(
+        transport: transport,
+        routeService: WatchRouteService(transport: transport),
+        localActivities: localActivities,
+        settingsRepository: settingsRepository,
+        fetchServerHrZones: () async => serverZones,
+      );
+      addTearDown(controller.dispose);
+
+      await tester.pumpWidget(
+        TestMaterialApp(child: WatchSettingsScreen(controller: controller)),
+      );
+      await tester.pumpAndSettle();
+
+      // Local HR zones were already set, so load did not auto-overwrite them.
+      expect(controller.maxHr, 185);
+      expect(controller.restingHr, 58);
+      expect(transport.published, isEmpty);
+
+      final syncButton = find.byKey(
+        const ValueKey<String>('watch-sync-server-hr-button'),
+      );
+      await tester.ensureVisible(syncButton);
+      await tester.pumpAndSettle();
+      await tester.tap(syncButton);
+      await tester.pumpAndSettle();
+
+      expect(controller.maxHr, 191);
+      expect(controller.restingHr, 51);
+      expect(find.text('191'), findsOneWidget);
+      expect(find.text('51'), findsOneWidget);
+      expect(transport.published.single.maxHr, 191);
+      expect(transport.published.single.restingHr, 51);
+    },
+  );
+
+  test(
+    'syncHrZonesFromServer handles empty and failing server responses',
+    () async {
+      var shouldThrow = false;
+      final controller = WatchSettingsController(
+        transport: transport,
+        routeService: WatchRouteService(transport: transport),
+        localActivities: localActivities,
+        settingsRepository: settingsRepository,
+        fetchServerHrZones: () async {
+          if (shouldThrow) throw StateError('offline');
+          return null;
+        },
+      );
+      addTearDown(controller.dispose);
+      await controller.load();
+
+      expect(await controller.syncHrZonesFromServer(), isFalse);
+      expect(
+        controller.errorMessage,
+        'No athlete HR settings found on server.',
+      );
+
+      shouldThrow = true;
+      expect(await controller.syncHrZonesFromServer(), isFalse);
+      expect(controller.errorMessage, 'Could not sync HR zones from server.');
+    },
+  );
 }
