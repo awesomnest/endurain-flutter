@@ -278,13 +278,39 @@ void main() {
         );
       });
 
+      test('send supports PATCH with body and headers', () async {
+        http.Request? captured;
+        final client = BaseHttpClient(
+          httpClient: MockClient((request) async {
+            captured = request;
+            return http.Response('{"ok":true}', 200);
+          }),
+        );
+
+        final response = await client.send(
+          'PATCH',
+          Uri.parse('https://example.test/profile'),
+          extraHeaders: {'If-Match': '"2"'},
+          body: '{"city":"Ljubljana"}',
+        );
+
+        expect(response.statusCode, 200);
+        expect(captured!.method, 'PATCH');
+        expect(captured!.headers['If-Match'], '"2"');
+        expect(
+          captured!.headers[ApiConstants.clientTypeHeader],
+          ApiConstants.clientTypeValue,
+        );
+        expect(captured!.body, '{"city":"Ljubljana"}');
+      });
+
       test('send rejects unsupported HTTP methods', () {
         final client = BaseHttpClient(
           httpClient: MockClient((_) async => http.Response('', 200)),
         );
 
         expect(
-          () => client.send('PATCH', Uri.parse('https://example.test/item/1')),
+          () => client.send('TRACE', Uri.parse('https://example.test/item/1')),
           throwsA(
             isA<AppException>().having(
               (e) => e.code,

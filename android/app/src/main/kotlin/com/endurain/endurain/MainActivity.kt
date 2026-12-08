@@ -1,6 +1,7 @@
 package com.endurain.endurain
 
 import android.Manifest
+import android.app.Activity
 import android.content.Intent
 import android.os.Bundle
 import androidx.activity.enableEdgeToEdge
@@ -9,6 +10,8 @@ import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import com.endurain.endurain.activity.ActivityRecorderChannel
 import com.endurain.endurain.activity.NotificationPermissionGate
+import com.endurain.endurain.files.DocumentPickerChannel
+import com.endurain.endurain.files.DocumentPickerGate
 import com.endurain.endurain.health.HealthBackgroundSyncChannel
 import com.endurain.endurain.health.HealthBackgroundSyncRunner
 import com.endurain.endurain.health.HealthBackgroundSyncWorker
@@ -31,6 +34,7 @@ class MainActivity : FlutterFragmentActivity() {
     private var sharedFileChannel: SharedFileChannel? = null
     private var appUpdaterChannel: AppUpdaterChannel? = null
     private var mediaPickerChannel: MediaPickerChannel? = null
+    private var documentPickerChannel: DocumentPickerChannel? = null
 
     /**
      * Asks for the Android 13+ notification permission when Dart requests it
@@ -67,6 +71,16 @@ class MainActivity : FlutterFragmentActivity() {
     private val mediaPickerLauncher: ActivityResultLauncher<PickVisualMediaRequest> =
         registerForActivityResult(ActivityResultContracts.PickMultipleVisualMedia(10)) { uris ->
             mediaPickerGate.onResult(uris)
+        }
+
+    private val documentPickerGate: DocumentPickerGate = DocumentPickerGate(
+        launch = { intent -> documentPickerLauncher.launch(intent) },
+    )
+
+    private val documentPickerLauncher: ActivityResultLauncher<Intent> =
+        registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+            val uri = if (result.resultCode == Activity.RESULT_OK) result.data?.data else null
+            documentPickerGate.onResult(uri)
         }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -128,6 +142,12 @@ class MainActivity : FlutterFragmentActivity() {
         ).also {
             it.register(flutterEngine.dartExecutor.binaryMessenger)
         }
+        documentPickerChannel = DocumentPickerChannel(
+            applicationContext,
+            gate = documentPickerGate,
+        ).also {
+            it.register(flutterEngine.dartExecutor.binaryMessenger)
+        }
     }
 
     override fun cleanUpFlutterEngine(flutterEngine: FlutterEngine) {
@@ -152,6 +172,8 @@ class MainActivity : FlutterFragmentActivity() {
         appUpdaterChannel = null
         mediaPickerChannel?.unregister()
         mediaPickerChannel = null
+        documentPickerChannel?.unregister()
+        documentPickerChannel = null
         super.cleanUpFlutterEngine(flutterEngine)
     }
 

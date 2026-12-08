@@ -88,6 +88,8 @@ class BaseHttpClient {
         request = _client.post(url, headers: headers, body: body);
       case 'PUT':
         request = _client.put(url, headers: headers, body: body);
+      case 'PATCH':
+        request = _client.patch(url, headers: headers, body: body);
       case 'DELETE':
         request = _client.delete(url, headers: headers, body: body);
       default:

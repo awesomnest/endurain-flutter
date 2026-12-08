@@ -5,21 +5,22 @@ import 'package:endurain/core/models/server_settings.dart';
 import 'package:endurain/core/services/app_preferences_store.dart';
 import 'package:endurain/core/utils/scoped_storage_key.dart';
 import 'package:endurain/core/utils/validators.dart';
+import 'package:endurain/shared/map/map_style.dart';
 import 'package:flutter/foundation.dart';
 
-/// Signals that the effective tile-server URL may have changed: a URL was
-/// saved or cleared, or the active connection (and so the origin-scoped key)
-/// changed. Shared by every [MapSettingsRepository] the app builds, so a
-/// long-lived map can reload without being rebuilt.
+/// Signals that the effective tile-server URL or map style may have changed: a
+/// URL or map style was saved or cleared, or the active connection (and so the
+/// origin-scoped key) changed. Shared by every [MapSettingsRepository] the app
+/// builds, so a long-lived map can reload without being rebuilt.
 class TileServerUrlChanges extends ChangeNotifier {
-  /// Tells listeners to re-read the tile-server URL.
+  /// Tells listeners to re-read map tile settings.
   void notifyChanged() => notifyListeners();
 }
 
 /// Reads and persists the map tile source (URL and attribution) per server
-/// origin.
+/// origin as well as the global [MapStylePreference].
 class MapSettingsRepository {
-  const MapSettingsRepository({
+  MapSettingsRepository({
     required this._preferences,
     this.config = AppConfig.defaults,
     this.activeConnectionOrigin,
@@ -28,13 +29,36 @@ class MapSettingsRepository {
 
   static const _tileServerUrlKey = 'tile_server_url';
   static const _tileAttributionKey = 'tile_server_attribution';
+  static const _mapStyleKey = 'map_style_preference';
 
   final AppPreferencesStore _preferences;
   final AppConfig config;
   final Future<String?> Function()? activeConnectionOrigin;
 
-  /// Notified after every write, so listeners re-read [getTileServerUrl].
+  /// Notified after every write, so listeners re-read [getTileServerUrl] and
+  /// [getMapStyle].
   final TileServerUrlChanges? changes;
+
+  MapStylePreference _cachedMapStyle = MapStylePreference.auto;
+
+  /// Most recently loaded or written [MapStylePreference] (defaults to
+  /// [MapStylePreference.auto] until [getMapStyle] or [setMapStyle] runs).
+  MapStylePreference get cachedMapStyle => _cachedMapStyle;
+
+  /// Reads the persisted [MapStylePreference] from application preferences.
+  Future<MapStylePreference> getMapStyle() async {
+    final stored = await _preferences.read(key: _mapStyleKey);
+    final style = MapStylePreference.fromStorageValue(stored);
+    _cachedMapStyle = style;
+    return style;
+  }
+
+  /// Persists [style] and notifies listeners via [changes].
+  Future<void> setMapStyle(MapStylePreference style) async {
+    await _preferences.write(key: _mapStyleKey, value: style.storageValue);
+    _cachedMapStyle = style;
+    changes?.notifyChanged();
+  }
 
   /// Whether [url] is an acceptable tile-server URL to persist: a well-formed
   /// absolute `http`/`https` URL with a host, whose template has the `{z}`,

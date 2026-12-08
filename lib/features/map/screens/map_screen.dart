@@ -281,6 +281,8 @@ class _MapScreenState extends State<MapScreen>
         tileServerUrl: _controller.tileServerUrl,
         attribution: _controller.tileAttribution,
         urlLauncher: widget.urlLauncher,
+        brightness: Theme.of(context).brightness,
+        mapStyle: _controller.mapStyle,
       ),
       if (routePolylines.isNotEmpty) PolylineLayer(polylines: routePolylines),
       if (_shouldShowLocationMarker)

@@ -150,7 +150,31 @@ class _SettingsScreenState extends State<SettingsScreen> with OwnedControllers {
                         subtitle: l10n.signInConnectServerSubtitle,
                         onTap: widget.onSignIn,
                       )
-                    else
+                    else ...[
+                      if (widget.destinations.profile != null)
+                        _SettingsNavTile(
+                          materialIcon: Icons.person_outline,
+                          cupertinoIcon: CupertinoIcons.person,
+                          title: 'Profile & Privacy',
+                          subtitle: 'Avatar, personal details, email & visibility',
+                          destination: widget.destinations.profile,
+                        ),
+                      if (widget.destinations.security != null)
+                        _SettingsNavTile(
+                          materialIcon: Icons.security_outlined,
+                          cupertinoIcon: CupertinoIcons.lock_shield,
+                          title: 'Security & 2FA',
+                          subtitle: 'Password, TOTP 2FA, sessions, devices & API keys',
+                          destination: widget.destinations.security,
+                        ),
+                      if (widget.destinations.notifications != null)
+                        _SettingsNavTile(
+                          materialIcon: Icons.notifications_outlined,
+                          cupertinoIcon: CupertinoIcons.bell,
+                          title: 'Notifications',
+                          subtitle: 'Follows, activity alerts & security notices',
+                          destination: widget.destinations.notifications,
+                        ),
                       _SettingsNavTile(
                         materialIcon: Icons.dns,
                         cupertinoIcon: CupertinoIcons.globe,
@@ -163,6 +187,7 @@ class _SettingsScreenState extends State<SettingsScreen> with OwnedControllers {
                             : l10n.connectedToServer(serverUrl),
                         destination: widget.destinations.serverSettings,
                       ),
+                    ],
                   ],
                 ),
                 const SizedBox(height: UIConstants.paddingStandard),
@@ -223,6 +248,22 @@ class _SettingsScreenState extends State<SettingsScreen> with OwnedControllers {
                         title: l10n.mapTilesSettingsTitle,
                         subtitle: l10n.mapTilesSettingsSubtitle,
                         destination: widget.destinations.tileServer,
+                      ),
+                    if (!widget.isGuest && widget.destinations.summary != null)
+                      _SettingsNavTile(
+                        materialIcon: Icons.calendar_month_outlined,
+                        cupertinoIcon: CupertinoIcons.calendar,
+                        title: 'Summary & Calendar',
+                        subtitle: 'Weekly, monthly & yearly totals and calendar',
+                        destination: widget.destinations.summary,
+                      ),
+                    if (!widget.isGuest && widget.destinations.goals != null)
+                      _SettingsNavTile(
+                        materialIcon: Icons.flag_outlined,
+                        cupertinoIcon: CupertinoIcons.flag,
+                        title: 'Goals',
+                        subtitle: 'Weekly, monthly & yearly targets per sport',
+                        destination: widget.destinations.goals,
                       ),
                     if (!widget.isGuest &&
                         widget.destinations.athleteZones != null)
@@ -289,6 +330,15 @@ class _SettingsScreenState extends State<SettingsScreen> with OwnedControllers {
                         subtitle: l10n.healthSyncSettingsSubtitle,
                         destination: widget.destinations.healthSync,
                       ),
+                    if (!widget.isGuest &&
+                        widget.destinations.integrations != null)
+                      _SettingsNavTile(
+                        materialIcon: Icons.hub_outlined,
+                        cupertinoIcon: CupertinoIcons.link,
+                        title: 'Connected Services',
+                        subtitle: 'Wahoo Cloud, Strava, Garmin Connect & Immich',
+                        destination: widget.destinations.integrations,
+                      ),
                     if (!widget.isGuest && widget.destinations.immich != null)
                       _SettingsNavTile(
                         materialIcon: Icons.photo_library_outlined,
@@ -303,6 +353,15 @@ class _SettingsScreenState extends State<SettingsScreen> with OwnedControllers {
                 AdaptiveListSection(
                   header: l10n.settingsSectionData,
                   children: [
+                    if (!widget.isGuest &&
+                        widget.destinations.bulkImport != null)
+                      _SettingsNavTile(
+                        materialIcon: Icons.upload_file_outlined,
+                        cupertinoIcon: CupertinoIcons.folder_badge_plus,
+                        title: 'Bulk Import',
+                        subtitle: 'Strava ZIP export, gear CSVs & generic ZIPs',
+                        destination: widget.destinations.bulkImport,
+                      ),
                     _SettingsNavTile(
                       materialIcon: Icons.history,
                       cupertinoIcon: CupertinoIcons.time,

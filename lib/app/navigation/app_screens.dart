@@ -1,4 +1,5 @@
 import 'package:endurain/app/app_services.dart';
+import 'package:endurain/app/navigation/account_screens.dart';
 import 'package:endurain/features/activity/controllers/auto_pause_settings_controller.dart';
 import 'package:endurain/features/activity/controllers/start_countdown_settings_controller.dart';
 import 'package:endurain/features/activity/screens/activity_details_screen.dart';
@@ -53,6 +54,8 @@ class AppScreens {
 
   final AppServices _services;
 
+  AccountScreens get _accountScreens => AccountScreens(_services);
+
   /// Listenable notifying when an active recording starts or finishes, so the
   /// bottom-center Record button can reflect live recording status.
   Listenable get recordingStateListenable =>
@@ -67,10 +70,12 @@ class AppScreens {
     required bool isGuest,
     VoidCallback? onSignIn,
   }) {
+    final accountScreens = _accountScreens;
     return FeedScreen(
       createController: _services.feed.createFeedController,
       createDetailController: _services.feed.createDetailController,
       createEditController: _services.feed.createEditController,
+      analyticsService: _services.analytics.service,
       mapSettingsRepository: _services.createMapSettingsRepository(),
       urlLauncher: _services.infra.urlLauncher,
       topBanner: UpdateAvailableBanner(
@@ -80,6 +85,12 @@ class AppScreens {
       isGuest: isGuest,
       onSignIn: onSignIn,
       onOpenLocalHistory: () => adaptivePush<void>(context, activityHistory),
+      onOpenNotifications: isGuest
+          ? null
+          : () => adaptivePush<void>(context, accountScreens.notifications),
+      loadUnreadNotificationsCount: isGuest
+          ? null
+          : _services.account.loadUnreadNotificationsCount,
     );
   }
 
@@ -145,9 +156,13 @@ class AppScreens {
   /// The analytics tab showing Elevate training load, zones, progressions,
   /// heatmap, private segments, and yearly rewind.
   Widget analytics(BuildContext context) {
+    final accountScreens = _accountScreens;
     return AnalyticsScreen(
       createController: _services.analytics.createController,
+      mapSettingsRepository: _services.createMapSettingsRepository(),
       urlLauncher: _services.infra.urlLauncher,
+      onOpenSummary: () => adaptivePush<void>(context, accountScreens.summary),
+      onOpenGoals: () => adaptivePush<void>(context, accountScreens.goals),
     );
   }
 
@@ -251,6 +266,7 @@ class AppScreens {
     final sensors = _services.sensors;
     final health = _services.health;
     final healthSyncEnabled = _services.config.healthSyncEnabled;
+    final accountScreens = _accountScreens;
 
     return SettingsDestinations(
       serverSettings: (context) => ServerSettingsScreen(
@@ -274,6 +290,11 @@ class AppScreens {
                 ),
               ),
       ),
+      profile: accountScreens.profile,
+      security: accountScreens.security,
+      notifications: accountScreens.notifications,
+      summary: accountScreens.summary,
+      goals: accountScreens.goals,
       appearance: (context) =>
           AppearanceSettingsScreen(controller: infra.themeModeController),
       appUpdates: appUpdates,
@@ -314,6 +335,7 @@ class AppScreens {
       watch: (context) => WatchSettingsScreen(
         createController: _services.watch.createSettingsController,
       ),
+      integrations: accountScreens.integrations,
       immich: (context) => ImmichSettingsScreen(
         createController: _services.feed.createImmichSettingsController,
       ),
@@ -326,6 +348,7 @@ class AppScreens {
           createController: _services.createLocalActivityHistoryController,
         ),
       ),
+      bulkImport: accountScreens.bulkImport,
       activityHistory: activityHistory,
       deviceAccess: (context) => DeviceAccessScreen(
         locationService: infra.location,

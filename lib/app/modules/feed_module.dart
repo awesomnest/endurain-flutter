@@ -89,4 +89,10 @@ class FeedModule {
   ImmichSettingsController createImmichSettingsController() {
     return ImmichSettingsController(service: immichService);
   }
+
+  /// Picks a single photo via the zero-permission native picker (e.g. avatar).
+  Future<String?> pickSingleImagePath() async {
+    final paths = await _mediaPicker.pickImages();
+    return paths.isEmpty ? null : paths.first;
+  }
 }

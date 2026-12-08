@@ -3,6 +3,7 @@ import 'package:endurain/core/constants/ui_constants.dart';
 import 'package:endurain/core/theme/app_theme_tokens.dart';
 import 'package:endurain/core/theme/brand_colors.dart';
 import 'package:endurain/core/utils/platform_utils.dart';
+import 'package:endurain/features/analytics/models/analytics_models.dart';
 import 'package:material_ui/material_ui.dart';
 
 /// Formats a duration in seconds as `Xh Ym`, `Xm Ys`, or `Xs`.
@@ -105,6 +106,91 @@ String formatMonthShort(int month) {
   ];
   if (month < 1 || month > 12) return '$month';
   return months[month - 1];
+}
+
+/// Formats a 1-based day-of-year (`1..366`) into a short calendar date such as
+/// `Aug 14`.
+String formatDayOfYearLabel(int dayOfYear) {
+  final clamped = dayOfYear.clamp(1, 366);
+  if (clamped == 366) {
+    return 'Dec 31';
+  }
+  final date = DateTime.utc(2025, 1, 1).add(Duration(days: clamped - 1));
+  return '${formatMonthShort(date.month)} ${date.day}';
+}
+
+/// Clean display label for each of the 8 Year Progression metrics.
+String formatProgressionMetricLabel(AnalyticsProgressionMetric metric) {
+  return switch (metric) {
+    AnalyticsProgressionMetric.distance => 'Distance',
+    AnalyticsProgressionMetric.time => 'Time Rode',
+    AnalyticsProgressionMetric.elapsedTime => 'Total Time',
+    AnalyticsProgressionMetric.elevation => 'Climb',
+    AnalyticsProgressionMetric.elevationLoss => 'Descent',
+    AnalyticsProgressionMetric.count => 'Activities',
+    AnalyticsProgressionMetric.stress => 'Load',
+    AnalyticsProgressionMetric.calories => 'Calories',
+  };
+}
+
+/// Full human-readable cumulative readout for a progression [metric] [value].
+String formatProgressionMetricValue(
+  AnalyticsProgressionMetric metric,
+  double value,
+) {
+  return switch (metric) {
+    AnalyticsProgressionMetric.distance => formatAnalyticsDistance(value),
+    AnalyticsProgressionMetric.time ||
+    AnalyticsProgressionMetric.elapsedTime => formatAnalyticsDuration(value),
+    AnalyticsProgressionMetric.elevation ||
+    AnalyticsProgressionMetric.elevationLoss => formatAnalyticsElevation(value),
+    AnalyticsProgressionMetric.count => '${value.round()}',
+    AnalyticsProgressionMetric.stress => '${value.round()} TSS',
+    AnalyticsProgressionMetric.calories => '${value.round()} kcal',
+  };
+}
+
+/// Compact left Y-axis tick label for a progression [metric] [value].
+String formatProgressionAxisTick(
+  AnalyticsProgressionMetric metric,
+  double value,
+) {
+  if (value <= 0) return '0';
+  return switch (metric) {
+    AnalyticsProgressionMetric.distance => () {
+      final km = value / 1000.0;
+      if (km >= 1000) return '${(km / 1000.0).toStringAsFixed(1)}k km';
+      if (km >= 10) return '${km.round()} km';
+      return '${km.toStringAsFixed(1)} km';
+    }(),
+    AnalyticsProgressionMetric.time ||
+    AnalyticsProgressionMetric.elapsedTime => () {
+      final hours = value / 3600.0;
+      if (hours >= 10) return '${hours.round()}h';
+      if (hours >= 1) return '${hours.toStringAsFixed(1)}h';
+      return '${(value / 60.0).round()}m';
+    }(),
+    AnalyticsProgressionMetric.elevation ||
+    AnalyticsProgressionMetric.elevationLoss =>
+      value >= 1000
+          ? '${(value / 1000.0).toStringAsFixed(1)}k m'
+          : '${value.round()} m',
+    AnalyticsProgressionMetric.count => '${value.round()}',
+    AnalyticsProgressionMetric.stress =>
+      value >= 1000
+          ? '${(value / 1000.0).toStringAsFixed(1)}k'
+          : '${value.round()}',
+    AnalyticsProgressionMetric.calories =>
+      value >= 1000
+          ? '${(value / 1000.0).toStringAsFixed(1)}k'
+          : '${value.round()}',
+  };
+}
+
+/// Formats a signed year-over-year [delta] for [metric] (e.g. `+412 km`).
+String formatProgressionDelta(AnalyticsProgressionMetric metric, double delta) {
+  final sign = delta > 0 ? '+' : (delta < 0 ? '−' : '');
+  return '$sign${formatProgressionMetricValue(metric, delta.abs())}';
 }
 
 /// Resolves platform-adaptive primary text color.

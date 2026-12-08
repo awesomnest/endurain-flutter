@@ -7,6 +7,7 @@ import 'package:endurain/core/services/map_settings_repository.dart';
 import 'package:endurain/core/services/platform/url_launcher_service.dart';
 import 'package:endurain/core/utils/error_localizations.dart';
 import 'package:endurain/core/utils/platform_utils.dart';
+import 'package:endurain/features/analytics/services/analytics_service.dart';
 import 'package:endurain/features/feed/controllers/activity_feed_controller.dart';
 import 'package:endurain/features/feed/controllers/server_activity_detail_controller.dart';
 import 'package:endurain/features/feed/models/feed_models.dart';
@@ -46,12 +47,15 @@ class FeedScreen extends StatefulWidget {
     this.createDetailController,
     this.createEditController,
     this.detailBuilder,
+    this.analyticsService,
     this.mapSettingsRepository,
     this.urlLauncher = const UrlLauncherService(),
     this.topBanner,
     this.isGuest = false,
     this.onSignIn,
     this.onOpenLocalHistory,
+    this.onOpenNotifications,
+    this.loadUnreadNotificationsCount,
     this.measurementSystem,
   }) : assert(
          isGuest || controller != null || createController != null,
@@ -63,12 +67,15 @@ class FeedScreen extends StatefulWidget {
   final FeedDetailControllerFactory? createDetailController;
   final FeedEditControllerFactory? createEditController;
   final FeedDetailScreenBuilder? detailBuilder;
+  final AnalyticsService? analyticsService;
   final MapSettingsRepository? mapSettingsRepository;
   final UrlLauncherService urlLauncher;
   final Widget? topBanner;
   final bool isGuest;
   final VoidCallback? onSignIn;
   final VoidCallback? onOpenLocalHistory;
+  final Future<void> Function()? onOpenNotifications;
+  final Future<int> Function()? loadUnreadNotificationsCount;
   final MeasurementSystem? measurementSystem;
 
   @override
@@ -78,6 +85,7 @@ class FeedScreen extends StatefulWidget {
 class _FeedScreenState extends State<FeedScreen> with OwnedControllers {
   ActivityFeedController? _controller;
   final ScrollController _scrollController = ScrollController();
+  int _unreadNotifications = 0;
 
   static const Map<FeedScope, String> _scopeLabels = <FeedScope, String>{
     FeedScope.mine: 'My Activities',
@@ -90,6 +98,7 @@ class _FeedScreenState extends State<FeedScreen> with OwnedControllers {
     _scrollController.addListener(_handleScroll);
     if (!widget.isGuest) {
       _initController();
+      unawaited(_refreshUnreadNotifications());
     }
   }
 
@@ -98,6 +107,7 @@ class _FeedScreenState extends State<FeedScreen> with OwnedControllers {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.isGuest && !widget.isGuest && _controller == null) {
       _initController();
+      unawaited(_refreshUnreadNotifications());
     }
   }
 
@@ -108,6 +118,28 @@ class _FeedScreenState extends State<FeedScreen> with OwnedControllers {
     );
     _controller = controller;
     unawaited(controller.loadInitial());
+  }
+
+  Future<void> _refreshUnreadNotifications() async {
+    final loader = widget.loadUnreadNotificationsCount;
+    if (loader == null || widget.isGuest) return;
+    try {
+      final count = await loader();
+      if (mounted) {
+        setState(() => _unreadNotifications = count < 0 ? 0 : count);
+      }
+    } catch (_) {
+      // Best-effort badge refresh.
+    }
+  }
+
+  Future<void> _handleOpenNotifications() async {
+    final handler = widget.onOpenNotifications;
+    if (handler == null) return;
+    await handler();
+    if (mounted) {
+      unawaited(_refreshUnreadNotifications());
+    }
   }
 
   @override
@@ -140,6 +172,7 @@ class _FeedScreenState extends State<FeedScreen> with OwnedControllers {
           initialSummary: activity,
         ),
         createEditController: widget.createEditController,
+        analyticsService: widget.analyticsService,
         mapSettingsRepository: widget.mapSettingsRepository,
         urlLauncher: widget.urlLauncher,
         measurementSystem: widget.measurementSystem,
@@ -186,6 +219,24 @@ class _FeedScreenState extends State<FeedScreen> with OwnedControllers {
       children: [
         const TadejBrandLogo(iconSize: 28, showWordmark: true),
         const Spacer(),
+        if (!widget.isGuest && widget.onOpenNotifications != null)
+          IconButton(
+            key: const ValueKey<String>('feed-notifications-button'),
+            tooltip: 'Notifications',
+            onPressed: () => unawaited(_handleOpenNotifications()),
+            icon: Badge(
+              isLabelVisible: _unreadNotifications > 0,
+              label: Text(
+                _unreadNotifications > 99 ? '99+' : '$_unreadNotifications',
+              ),
+              child: Icon(
+                _unreadNotifications > 0
+                    ? Icons.notifications_active_rounded
+                    : Icons.notifications_outlined,
+                color: theme.colorScheme.onSurfaceVariant,
+              ),
+            ),
+          ),
         if (widget.onOpenLocalHistory != null)
           IconButton(
             tooltip: 'Local recordings',
@@ -241,7 +292,10 @@ class _FeedScreenState extends State<FeedScreen> with OwnedControllers {
         context,
         showRefresh: true,
         isRefreshing: controller.isRefreshing,
-        onRefresh: () => unawaited(controller.refresh()),
+        onRefresh: () {
+          unawaited(controller.refresh());
+          unawaited(_refreshUnreadNotifications());
+        },
       ),
       if (widget.topBanner != null) ...[
         const SizedBox(height: UIConstants.paddingMedium),

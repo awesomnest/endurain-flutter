@@ -9,6 +9,11 @@ import 'package:flutter/widgets.dart';
 class SettingsDestinations {
   const SettingsDestinations({
     required this.serverSettings,
+    this.profile,
+    this.security,
+    this.notifications,
+    this.summary,
+    this.goals,
     this.appearance,
     this.appUpdates,
     this.athleteZones,
@@ -20,14 +25,21 @@ class SettingsDestinations {
     required this.audioAnnouncements,
     required this.sensors,
     this.watch,
+    this.integrations,
     this.immich,
     required this.healthSync,
+    this.bulkImport,
     required this.activityHistory,
     required this.deviceAccess,
     required this.diagnostics,
   });
 
   final WidgetBuilder serverSettings;
+  final WidgetBuilder? profile;
+  final WidgetBuilder? security;
+  final WidgetBuilder? notifications;
+  final WidgetBuilder? summary;
+  final WidgetBuilder? goals;
   final WidgetBuilder? appearance;
   final WidgetBuilder? appUpdates;
   final WidgetBuilder? athleteZones;
@@ -39,8 +51,10 @@ class SettingsDestinations {
   final WidgetBuilder audioAnnouncements;
   final WidgetBuilder sensors;
   final WidgetBuilder? watch;
+  final WidgetBuilder? integrations;
   final WidgetBuilder? immich;
   final WidgetBuilder healthSync;
+  final WidgetBuilder? bulkImport;
   final WidgetBuilder activityHistory;
   final WidgetBuilder deviceAccess;
   final WidgetBuilder diagnostics;

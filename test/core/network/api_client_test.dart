@@ -321,6 +321,8 @@ class _FakeMultipartUploadAdapter implements MultipartUploadAdapter {
   late Map<String, String> headers;
   late String filePath;
   late String fieldName;
+  String method = 'POST';
+  Duration? timeout;
   final List<String?> authorizationHeaders = [];
   int uploadCalls = 0;
 
@@ -330,12 +332,16 @@ class _FakeMultipartUploadAdapter implements MultipartUploadAdapter {
     required Map<String, String> headers,
     required String filePath,
     required String fieldName,
+    String method = 'POST',
+    Duration? timeout,
   }) async {
     uploadCalls++;
     this.url = url;
     this.headers = headers;
     this.filePath = filePath;
     this.fieldName = fieldName;
+    this.method = method;
+    this.timeout = timeout;
     authorizationHeaders.add(headers['Authorization']);
     final statusCode = _statusCodes.length > authorizationHeaders.length - 1
         ? _statusCodes[authorizationHeaders.length - 1]

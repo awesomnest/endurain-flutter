@@ -43,15 +43,14 @@ class ApiClient {
     AppConfig config = AppConfig.defaults,
     DiagnosticsRecorder? diagnostics,
   }) : _diagnostics = diagnostics ?? const NoopDiagnosticsRecorder() {
+    final resolvedStorage = storage ?? SecureStorageService();
     final resolvedStore =
         sessionStore ??
-        AuthSessionStore(
-          storage: storage ?? SecureStorageService(),
-          config: config,
-        );
+        AuthSessionStore(storage: resolvedStorage, config: config);
     final resolvedAuthService =
         authService ??
         AuthService(sessionStore: resolvedStore, storage: storage);
+    _storage = resolvedStorage;
     _authorizer = ApiSessionAuthorizer(
       sessionStore: resolvedStore,
       authService: resolvedAuthService,
@@ -63,6 +62,7 @@ class ApiClient {
     _config = config;
   }
 
+  late final SecureStorageService _storage;
   late final ApiSessionAuthorizer _authorizer;
   late final BaseHttpClient _baseClient;
   late final MultipartUploadAdapter _uploadAdapter;
@@ -70,30 +70,26 @@ class ApiClient {
   late final AppConfig _config;
   final DiagnosticsRecorder _diagnostics;
 
-  /// Upload a file with multipart/form-data
-  ///
-  /// When [idempotencyKey] is provided it is sent as the
-  /// [ApiConstants.idempotencyKeyHeader] so a server that honors it can
-  /// de-duplicate retried uploads of the same activity.
-  ///
-  /// A final `4xx`/`5xx` answer or a transport error is recorded to
-  /// diagnostics, as `BaseHttpClient` does for the JSON verbs.
+  /// Upload a file with multipart/form-data.
   Future<http.StreamedResponse> uploadFile(
     String endpoint,
     String filePath,
     String fieldName, {
+    String method = 'POST',
+    Duration? timeout,
     String? idempotencyKey,
     String? expectedOrigin,
     String? expectedProfileId,
   }) async {
     final stopwatch = Stopwatch()..start();
-    // Only the path matters: the template drops the host.
     final url = Uri.parse(endpoint);
     try {
       final response = await _uploadFile(
         endpoint,
         filePath,
         fieldName,
+        method: method,
+        timeout: timeout,
         idempotencyKey: idempotencyKey,
         expectedOrigin: expectedOrigin,
         expectedProfileId: expectedProfileId,
@@ -101,7 +97,7 @@ class ApiClient {
       if (response.statusCode >= 400) {
         recordHttpFailure(
           _diagnostics,
-          method: 'POST',
+          method: method,
           url: url,
           elapsed: stopwatch.elapsed,
           status: response.statusCode,
@@ -111,7 +107,7 @@ class ApiClient {
     } catch (error) {
       recordHttpFailure(
         _diagnostics,
-        method: 'POST',
+        method: method,
         url: url,
         elapsed: stopwatch.elapsed,
         error: error,
@@ -124,6 +120,8 @@ class ApiClient {
     String endpoint,
     String filePath,
     String fieldName, {
+    String method = 'POST',
+    Duration? timeout,
     String? idempotencyKey,
     String? expectedOrigin,
     String? expectedProfileId,
@@ -136,27 +134,34 @@ class ApiClient {
       session.origin,
       config: _config,
     );
+    final deviceId = await _readDeviceId(serverUrl);
+    final effectiveTimeout = timeout ?? _uploadTimeout;
 
     final url = Uri.parse('$serverUrl$endpoint');
     final headers = {
       ApiConstants.authorizationHeader: 'Bearer ${session.accessToken}',
       ApiConstants.clientTypeHeader: ApiConstants.clientTypeValue,
+      ApiConstants.deviceIdHeader: ?deviceId,
       if (idempotencyKey != null && idempotencyKey.isNotEmpty)
         ApiConstants.idempotencyKeyHeader: idempotencyKey,
     };
 
-    Future<http.StreamedResponse> upload() => _uploadAdapter
-        .uploadFile(
-          url: url,
-          headers: headers,
-          filePath: filePath,
-          fieldName: fieldName,
-        )
-        .timeout(
-          _uploadTimeout,
-          onTimeout: () =>
-              throw const AppException(AppErrorCode.requestTimeout),
-        );
+    Future<http.StreamedResponse> upload() async {
+      try {
+        return await _uploadAdapter
+            .uploadFile(
+              url: url,
+              headers: headers,
+              filePath: filePath,
+              fieldName: fieldName,
+              method: method,
+              timeout: effectiveTimeout,
+            )
+            .timeout(effectiveTimeout);
+      } on TimeoutException {
+        throw const AppException(AppErrorCode.requestTimeout);
+      }
+    }
 
     http.StreamedResponse response = await upload();
 
@@ -178,10 +183,9 @@ class ApiClient {
   // ── Authenticated JSON verbs ─────────────────────────────────────────────
 
   /// Sends an authenticated `GET` and returns the decoded JSON object.
-  ///
-  /// Throws [AppException] with [failureCode] on a non-2xx response.
   Future<Map<String, dynamic>> getJsonObject(
     String endpoint, {
+    Map<String, String>? extraHeaders,
     required AppErrorCode failureCode,
     String? expectedOrigin,
     String? expectedProfileId,
@@ -189,6 +193,7 @@ class ApiClient {
     return _sendAndDecode(
       'GET',
       endpoint,
+      extraHeaders: extraHeaders,
       failureCode: failureCode,
       decode: ApiResponse.decodeJsonObject,
       expectedOrigin: expectedOrigin,
@@ -197,10 +202,7 @@ class ApiClient {
   }
 
   /// Sends an authenticated `GET` and returns the decoded JSON object with the
-  /// response headers (lower-cased names), for reads whose headers matter,
-  /// such as the `Retry-After` of a job.
-  ///
-  /// Throws [AppException] with [failureCode] on a non-2xx response.
+  /// response headers (lower-cased names).
   Future<({Map<String, dynamic> body, Map<String, String> headers})>
   getJsonObjectWithHeaders(
     String endpoint, {
@@ -223,8 +225,6 @@ class ApiClient {
 
   /// Sends an authenticated `GET` and returns the decoded JSON value (object or
   /// list).
-  ///
-  /// Throws [AppException] with [failureCode] on a non-2xx response.
   Future<Object?> getJson(
     String endpoint, {
     required AppErrorCode failureCode,
@@ -246,6 +246,7 @@ class ApiClient {
   Future<Map<String, dynamic>> postJsonObject(
     String endpoint, {
     Map<String, dynamic>? body,
+    Map<String, String>? extraHeaders,
     required AppErrorCode failureCode,
     String? expectedOrigin,
     String? expectedProfileId,
@@ -253,10 +254,41 @@ class ApiClient {
     'POST',
     endpoint,
     body: body,
+    extraHeaders: extraHeaders,
     failureCode: failureCode,
     expectedOrigin: expectedOrigin,
     expectedProfileId: expectedProfileId,
   );
+
+  /// Sends an authenticated `POST` expecting an empty or ignored `2xx` body
+  /// (such as `204 No Content`).
+  Future<void> postVoid(
+    String endpoint, {
+    Object? body,
+    Map<String, String>? extraHeaders,
+    AppErrorCode failureCode = AppErrorCode.unexpectedResponseFormat,
+    String? expectedOrigin,
+    String? expectedProfileId,
+  }) {
+    final isJsonPayload = body is Map || body is List;
+    final encodedBody = isJsonPayload ? jsonEncode(body) : body;
+    final mergedHeaders = isJsonPayload
+        ? {
+            ApiConstants.contentTypeHeader: ApiConstants.contentTypeJson,
+            ...?extraHeaders,
+          }
+        : extraHeaders;
+    return _sendAndDecode<void>(
+      'POST',
+      endpoint,
+      body: encodedBody,
+      extraHeaders: mergedHeaders,
+      failureCode: failureCode,
+      decode: (_) {},
+      expectedOrigin: expectedOrigin,
+      expectedProfileId: expectedProfileId,
+    );
+  }
 
   /// Sends an authenticated `PUT` with a JSON [body] and optional
   /// [extraHeaders] (such as `If-Match`) and returns the decoded JSON object.
@@ -340,9 +372,6 @@ class ApiClient {
     );
   }
 
-  /// Sends an authorized request and decodes the response with [decode] when
-  /// its status is `2xx`; any other status throws [ApiResponse.failure] with
-  /// [failureCode].
   Future<T> _sendAndDecode<T>(
     String method,
     String endpoint, {
@@ -364,10 +393,6 @@ class ApiClient {
     return ApiResponse.decodeOk(response, failureCode, decode);
   }
 
-  /// Resolves the active session, issues [method] against `<origin><endpoint>`
-  /// with a bearer token, and transparently refreshes-and-retries once on a
-  /// `401`. A `401` that persists after the refresh throws
-  /// [AppErrorCode.sessionExpired].
   Future<http.Response> _sendAuthorized(
     String method,
     String endpoint, {
@@ -384,12 +409,17 @@ class ApiClient {
       session.origin,
       config: _config,
     );
+    final deviceId = await _readDeviceId(serverUrl);
     final url = Uri.parse('$serverUrl$endpoint');
 
     var response = await _baseClient.send(
       method,
       url,
-      extraHeaders: _authHeaders(session.accessToken, extraHeaders),
+      extraHeaders: _authHeaders(
+        session.accessToken,
+        deviceId: deviceId,
+        extra: extraHeaders,
+      ),
       body: body,
     );
     if (response.statusCode != 401) {
@@ -404,7 +434,11 @@ class ApiClient {
     response = await _baseClient.send(
       method,
       url,
-      extraHeaders: _authHeaders(refreshed.accessToken, extraHeaders),
+      extraHeaders: _authHeaders(
+        refreshed.accessToken,
+        deviceId: deviceId,
+        extra: extraHeaders,
+      ),
       body: body,
     );
     if (response.statusCode == 401) {
@@ -413,7 +447,25 @@ class ApiClient {
     return response;
   }
 
-  Map<String, String> _authHeaders(String token, [Map<String, String>? extra]) {
-    return {ApiConstants.authorizationHeader: 'Bearer $token', ...?extra};
+  Future<String?> _readDeviceId(String origin) async {
+    try {
+      final raw = await _storage.getDeviceId(origin);
+      final trimmed = raw?.trim();
+      return (trimmed != null && trimmed.isNotEmpty) ? trimmed : null;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  Map<String, String> _authHeaders(
+    String token, {
+    String? deviceId,
+    Map<String, String>? extra,
+  }) {
+    return {
+      ApiConstants.authorizationHeader: 'Bearer $token',
+      ApiConstants.deviceIdHeader: ?deviceId,
+      ...?extra,
+    };
   }
 }

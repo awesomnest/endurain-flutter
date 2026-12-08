@@ -1,5 +1,6 @@
 import 'package:endurain/core/constants/map_constants.dart';
 import 'package:endurain/core/services/platform/url_launcher_service.dart';
+import 'package:endurain/shared/map/map_style.dart';
 import 'package:flutter_map/flutter_map.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -27,29 +28,34 @@ String resolveTileAttribution({
 }
 
 /// The layers every Endurain map starts with: the raster tile layer for
-/// [tileServerUrl] and a [RichAttributionWidget] crediting the tile source.
+/// [tileServerUrl] (or the CartoDB Light/Dark basemap selected by [mapStyle]
+/// and [brightness]) and a [RichAttributionWidget] crediting the tile source.
 ///
-/// Shared by the live map and the activity route preview so the tile setup
-/// and its legally required attribution cannot drift apart. Place the result
-/// first among `FlutterMap.children` (spread it); the attribution is anchored
-/// to the bottom-left so it clears the map's floating action button.
+/// Shared by the live map, activity route previews, and the heatmap so the tile
+/// setup and its legally required attribution cannot drift apart. Place the
+/// result first among `FlutterMap.children` (spread it); the attribution is
+/// anchored to the bottom-left so it clears the map's floating action button.
 ///
-/// The default OpenStreetMap source links to the OSM copyright page through
-/// [urlLauncher]; a custom source shows [attribution] (from the server
+/// OpenStreetMap / CARTO sources link to the OSM copyright page through
+/// [urlLauncher]; a custom standard source shows [attribution] (from the server
 /// settings) as plain text.
 List<Widget> buildMapTileLayers({
   required String tileServerUrl,
   String? attribution,
   UrlLauncherService urlLauncher = const UrlLauncherService(),
+  Brightness? brightness,
+  MapStylePreference mapStyle = MapStylePreference.auto,
 }) {
-  final text = resolveTileAttribution(
-    tileServerUrl: tileServerUrl,
-    attribution: attribution,
+  final resolved = resolveMapTileSource(
+    preference: mapStyle,
+    brightness: brightness,
+    standardTileServerUrl: tileServerUrl,
+    standardAttribution: attribution,
+    resolveStandardAttribution: resolveTileAttribution,
   );
-  final isOpenStreetMap = text == MapAttributionConstants.openStreetMapText;
   return [
     TileLayer(
-      urlTemplate: tileServerUrl,
+      urlTemplate: resolved.urlTemplate,
       userAgentPackageName: MapConstants.userAgent,
     ),
     RichAttributionWidget(
@@ -57,8 +63,8 @@ List<Widget> buildMapTileLayers({
       showFlutterMapAttribution: false,
       attributions: [
         TextSourceAttribution(
-          text,
-          onTap: isOpenStreetMap
+          resolved.attribution,
+          onTap: resolved.isOpenStreetMap
               ? () => urlLauncher.launchExternalApplication(
                   MapAttributionConstants.openStreetMapCopyright,
                 )
@@ -67,12 +73,12 @@ List<Widget> buildMapTileLayers({
       ],
       openButton: (context, open) => _AttributionButton(
         icon: Icons.info_outline,
-        label: text,
+        label: resolved.attribution,
         onPressed: open,
       ),
       closeButton: (context, close) => _AttributionButton(
         icon: Icons.cancel_outlined,
-        label: text,
+        label: resolved.attribution,
         onPressed: close,
       ),
     ),

@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:cupertino_ui/cupertino_ui.dart';
 import 'package:endurain/core/constants/map_constants.dart';
 import 'package:endurain/core/constants/ui_constants.dart';
+import 'package:endurain/core/services/map_settings_repository.dart';
 import 'package:endurain/core/services/platform/url_launcher_service.dart';
 import 'package:endurain/core/theme/app_theme_tokens.dart';
 import 'package:endurain/core/theme/brand_colors.dart';
@@ -23,6 +24,7 @@ import 'package:endurain/features/analytics/widgets/zones_panel_widget.dart';
 import 'package:endurain/l10n/app_localizations.dart';
 import 'package:endurain/shared/adaptive/adaptive.dart';
 import 'package:endurain/shared/layout/readable_content.dart';
+import 'package:endurain/shared/map/map_style.dart';
 import 'package:endurain/shared/state/owned_controllers.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -35,7 +37,10 @@ class AnalyticsScreen extends StatefulWidget {
     this.createController,
     this.tileServerUrl = MapConstants.defaultTileServerUrl,
     this.tileAttribution,
+    this.mapSettingsRepository,
     this.urlLauncher = const UrlLauncherService(),
+    this.onOpenSummary,
+    this.onOpenGoals,
   }) : assert(
          controller != null || createController != null,
          'Pass a controller or a factory for one.',
@@ -52,8 +57,17 @@ class AnalyticsScreen extends StatefulWidget {
   /// Optional tile attribution passed to the Heatmap panel.
   final String? tileAttribution;
 
+  /// Optional map settings repository used to persist heatmap basemap style.
+  final MapSettingsRepository? mapSettingsRepository;
+
   /// URL launcher used for map attribution links.
   final UrlLauncherService urlLauncher;
+
+  /// Optional callback opening the Weekly/Monthly/Yearly Summary & Calendar screen.
+  final VoidCallback? onOpenSummary;
+
+  /// Optional callback opening the Goals management & progress screen.
+  final VoidCallback? onOpenGoals;
 
   @override
   State<AnalyticsScreen> createState() => _AnalyticsScreenState();
@@ -62,6 +76,7 @@ class AnalyticsScreen extends StatefulWidget {
 class _AnalyticsScreenState extends State<AnalyticsScreen>
     with OwnedControllers {
   late final AnalyticsController _controller;
+  late MapStylePreference _mapStyle;
 
   static const Map<AnalyticsSection, ({String label, IconData icon})>
   _sectionMeta = <AnalyticsSection, ({String label, IconData icon})>{
@@ -92,7 +107,31 @@ class _AnalyticsScreenState extends State<AnalyticsScreen>
       widget.controller,
       () => widget.createController!(),
     );
+    _mapStyle =
+        widget.mapSettingsRepository?.cachedMapStyle ?? MapStylePreference.auto;
+    if (widget.mapSettingsRepository != null) {
+      unawaited(_loadMapStyle());
+    }
     unawaited(_controller.refresh());
+  }
+
+  Future<void> _loadMapStyle() async {
+    final repo = widget.mapSettingsRepository;
+    if (repo == null) return;
+    try {
+      final style = await repo.getMapStyle();
+      if (mounted) setState(() => _mapStyle = style);
+    } catch (_) {
+      // Keep cached map style on storage read error.
+    }
+  }
+
+  void _handleMapStyleChanged(MapStylePreference style) {
+    setState(() => _mapStyle = style);
+    final repo = widget.mapSettingsRepository;
+    if (repo != null) {
+      unawaited(repo.setMapStyle(style));
+    }
   }
 
   Future<void> _openQuickZonesEditor() async {
@@ -278,6 +317,30 @@ class _AnalyticsScreenState extends State<AnalyticsScreen>
           spacing: UIConstants.paddingCompact,
           runSpacing: UIConstants.paddingSmall,
           children: [
+            if (widget.onOpenSummary != null)
+              AdaptiveButton(
+                key: const ValueKey<String>('analytics-summary-button'),
+                label: 'Summary',
+                variant: AdaptiveButtonVariant.secondary,
+                icon: const AdaptiveIcon(
+                  materialIcon: Icons.calendar_month_outlined,
+                  cupertinoIcon: CupertinoIcons.calendar,
+                  size: 16,
+                ),
+                onPressed: widget.onOpenSummary,
+              ),
+            if (widget.onOpenGoals != null)
+              AdaptiveButton(
+                key: const ValueKey<String>('analytics-goals-button'),
+                label: 'Goals',
+                variant: AdaptiveButtonVariant.secondary,
+                icon: const AdaptiveIcon(
+                  materialIcon: Icons.flag_outlined,
+                  cupertinoIcon: CupertinoIcons.flag,
+                  size: 16,
+                ),
+                onPressed: widget.onOpenGoals,
+              ),
             AdaptiveButton(
               key: const ValueKey<String>('analytics-athlete-zones-button'),
               label: 'Zones & FTP',
@@ -358,16 +421,27 @@ class _AnalyticsScreenState extends State<AnalyticsScreen>
         tileServerUrl: widget.tileServerUrl,
         tileAttribution: widget.tileAttribution,
         urlLauncher: widget.urlLauncher,
+        mapStyle: _mapStyle,
+        onMapStyleChanged: _handleMapStyleChanged,
+        selectedDatePreset: _controller.heatmapDatePreset,
+        customStartDate: _controller.heatmapStartDate,
+        customEndDate: _controller.heatmapEndDate,
+        onDatePresetChanged: (preset) =>
+            unawaited(_controller.setHeatmapDatePreset(preset)),
+        onCustomDateRangeChanged: (start, end) =>
+            unawaited(_controller.setHeatmapCustomDateRange(start, end)),
       ),
       AnalyticsSection.segments => SegmentsPanelWidget(
         segments: _controller.segments,
         expandedSegmentId: _controller.expandedSegmentId,
         loadingEffortsSegmentId: _controller.loadingEffortsSegmentId,
         rematchingSegmentId: _controller.rematchingSegmentId,
+        deletingSegmentId: _controller.deletingSegmentId,
         effortsForSegment: _controller.effortsForSegment,
         onToggleExpand: (id) =>
             unawaited(_controller.toggleSegmentExpanded(id)),
         onRematch: (id) => unawaited(_controller.rematchSegment(id)),
+        onDeleteSegment: (id) => unawaited(_controller.deleteSegment(id)),
       ),
       AnalyticsSection.rewind => RewindPanelWidget(
         selectedYear: _controller.selectedYear,

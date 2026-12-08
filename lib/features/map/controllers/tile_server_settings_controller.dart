@@ -1,5 +1,6 @@
 import 'package:endurain/core/config/app_config.dart';
 import 'package:endurain/core/services/map_settings_repository.dart';
+import 'package:endurain/shared/map/map_style.dart';
 import 'package:endurain/shared/state/safe_notifier.dart';
 
 /// Outcome of the tile-server host policy check for a candidate URL.
@@ -19,9 +20,9 @@ enum TileServerHostDecision {
 
 /// View-model for the map tiles settings screen.
 ///
-/// Owns the stored tile-server URL and the tile-host save policy so the screen
-/// stays a thin view. Dialogs, navigation, and form validation remain in the
-/// screen (UI concerns).
+/// Owns the stored tile-server URL, map basemap style, and the tile-host save
+/// policy so the screen stays a thin view. Dialogs, navigation, and form
+/// validation remain in the screen (UI concerns).
 ///
 /// The tile URL is stored per connected server, so this screen is only offered
 /// to signed-in users; [MapSettingsRepository] rejects a save without an
@@ -33,7 +34,8 @@ class TileServerSettingsController extends SafeNotifier {
     required Future<String?> Function() loadServerUrl,
   }) : _repository = repository,
        _config = config,
-       _loadServerUrl = loadServerUrl;
+       _loadServerUrl = loadServerUrl,
+       _mapStyle = repository.cachedMapStyle;
 
   final MapSettingsRepository _repository;
   final AppConfig _config;
@@ -43,6 +45,7 @@ class TileServerSettingsController extends SafeNotifier {
   Object? _loadError;
   String? _serverUrl;
   String _tileServerUrl = '';
+  MapStylePreference _mapStyle;
 
   /// Whether the initial [load] is still in progress.
   bool get isLoading => _isLoading;
@@ -55,12 +58,15 @@ class TileServerSettingsController extends SafeNotifier {
   /// The tile-server URL to pre-fill in the form (defaulted by the repository).
   String get tileServerUrl => _tileServerUrl;
 
+  /// The active map basemap style preference.
+  MapStylePreference get mapStyle => _mapStyle;
+
   /// The active runtime config, exposed so the screen's form validator can
   /// apply the same managed/self-hosted transport rules used by the policy.
   AppConfig get config => _config;
 
-  /// Loads the stored tile-server URL and the connected server origin,
-  /// emitting a loading state first so the screen can show a spinner.
+  /// Loads the stored tile-server URL, map style, and the connected server
+  /// origin, emitting a loading state first so the screen can show a spinner.
   ///
   /// A failure is recorded in [hasLoadError] rather than thrown.
   Future<void> load() async {
@@ -68,12 +74,14 @@ class TileServerSettingsController extends SafeNotifier {
     _loadError = null;
     notify();
     try {
-      final results = await Future.wait([
+      final (tileUrl, serverUrl, style) = await (
         _repository.getTileServerUrl(),
         _loadServerUrl(),
-      ]);
-      _tileServerUrl = results[0]!;
-      _serverUrl = results[1];
+        _repository.getMapStyle(),
+      ).wait;
+      _tileServerUrl = tileUrl;
+      _serverUrl = serverUrl;
+      _mapStyle = style;
     } catch (error) {
       _loadError = error;
     } finally {
@@ -101,6 +109,16 @@ class TileServerSettingsController extends SafeNotifier {
       return TileServerHostDecision.allowed;
     }
     return TileServerHostDecision.needsConfirmation;
+  }
+
+  /// Persists the chosen [MapStylePreference] immediately.
+  Future<void> setMapStyle(MapStylePreference style) async {
+    if (_mapStyle == style) {
+      return;
+    }
+    await _repository.setMapStyle(style);
+    _mapStyle = style;
+    notify();
   }
 
   /// Persists the tile-server [url]. May throw an `AppException` surfaced by

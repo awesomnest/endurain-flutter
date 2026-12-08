@@ -298,6 +298,7 @@ class _UnusedApiClient implements ApiClient {
   @override
   Future<Map<String, dynamic>> getJsonObject(
     String endpoint, {
+    Map<String, String>? extraHeaders,
     required AppErrorCode failureCode,
     String? expectedOrigin,
     String? expectedProfileId,
@@ -324,6 +325,7 @@ class _UnusedApiClient implements ApiClient {
   Future<Map<String, dynamic>> postJsonObject(
     String endpoint, {
     Map<String, dynamic>? body,
+    Map<String, String>? extraHeaders,
     required AppErrorCode failureCode,
     String? expectedOrigin,
     String? expectedProfileId,
@@ -363,7 +365,9 @@ class _UnusedApiClient implements ApiClient {
     String endpoint,
     String filePath,
     String fieldName, {
+    String method = 'POST',
     String? idempotencyKey,
+    Duration? timeout,
     String? expectedOrigin,
     String? expectedProfileId,
   }) => throw UnimplementedError();
@@ -383,6 +387,7 @@ class StubApiClient extends _UnusedApiClient {
   @override
   Future<Map<String, dynamic>> getJsonObject(
     String endpoint, {
+    Map<String, String>? extraHeaders,
     required AppErrorCode failureCode,
     String? expectedOrigin,
     String? expectedProfileId,

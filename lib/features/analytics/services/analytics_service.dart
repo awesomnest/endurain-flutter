@@ -88,12 +88,16 @@ class AnalyticsService {
   /// Fetches simplified encoded GPS tracks for heatmap rendering.
   Future<HeatmapData> getHeatmap({
     AnalyticsSportFilter sportCategory = AnalyticsSportFilter.all,
+    String? startDate,
+    String? endDate,
   }) async {
+    final queryParameters = <String, String>{
+      'sport_category': sportCategory.apiValue,
+      if (startDate != null && startDate.isNotEmpty) 'start_date': startDate,
+      if (endDate != null && endDate.isNotEmpty) 'end_date': endDate,
+    };
     final json = await _apiClient.getJsonObject(
-      _endpoint(
-        'heatmap',
-        queryParameters: {'sport_category': sportCategory.apiValue},
-      ),
+      _endpoint('heatmap', queryParameters: queryParameters),
       failureCode: AppErrorCode.unexpectedResponseFormat,
     );
     return _parse(json, HeatmapData.fromJson);
@@ -115,6 +119,41 @@ class AnalyticsService {
       failureCode: AppErrorCode.unexpectedResponseFormat,
     );
     return _parseItems(json, PrivateSegmentItem.fromJson);
+  }
+
+  /// Carves a private GPS segment from an activity's map stream waypoints.
+  Future<PrivateSegmentItem> createSegment({
+    required String activityId,
+    required String name,
+    String? description,
+    required int startIndex,
+    required int endIndex,
+  }) async {
+    final trimmedDescription = description?.trim();
+    final json = await _apiClient.postJsonObject(
+      _endpoint('segments'),
+      body: <String, dynamic>{
+        'activity_id': activityId,
+        'name': name.trim(),
+        'description':
+            trimmedDescription != null && trimmedDescription.isNotEmpty
+            ? trimmedDescription
+            : null,
+        'start_index': startIndex,
+        'end_index': endIndex,
+      },
+      failureCode: AppErrorCode.unexpectedResponseFormat,
+    );
+    return _parse(json, PrivateSegmentItem.fromJson);
+  }
+
+  /// Deletes a private GPS segment owned by the signed-in athlete.
+  Future<void> deleteSegment(String segmentId) async {
+    final encodedId = Uri.encodeComponent(segmentId);
+    await _apiClient.delete(
+      _endpoint('segments/$encodedId'),
+      failureCode: AppErrorCode.unexpectedResponseFormat,
+    );
   }
 
   /// Lists matched historical efforts for a private segment.

@@ -3,6 +3,52 @@ import 'package:flutter/foundation.dart';
 
 export 'package:endurain/features/analytics/models/analytics_rewind_models.dart';
 
+/// Date-range presets supported by the Activity Heatmap filter bar.
+enum HeatmapDatePreset {
+  all('All'),
+  lastMonth('Last Month'),
+  last90Days('90d'),
+  thisYear('This Year'),
+  lastYear('Last Year'),
+  custom('Custom');
+
+  const HeatmapDatePreset(this.label);
+
+  final String label;
+
+  /// Resolves inclusive ISO (`YYYY-MM-DD`) start/end dates relative to [now].
+  ({String? startDate, String? endDate}) resolveDateRange(DateTime now) {
+    final today = DateTime.utc(now.year, now.month, now.day);
+    String fmt(DateTime d) {
+      final y = d.year.toString().padLeft(4, '0');
+      final m = d.month.toString().padLeft(2, '0');
+      final day = d.day.toString().padLeft(2, '0');
+      return '$y-$m-$day';
+    }
+
+    return switch (this) {
+      HeatmapDatePreset.all ||
+      HeatmapDatePreset.custom => (startDate: null, endDate: null),
+      HeatmapDatePreset.lastMonth => (
+        startDate: fmt(today.subtract(const Duration(days: 30))),
+        endDate: fmt(today),
+      ),
+      HeatmapDatePreset.last90Days => (
+        startDate: fmt(today.subtract(const Duration(days: 90))),
+        endDate: fmt(today),
+      ),
+      HeatmapDatePreset.thisYear => (
+        startDate: fmt(DateTime.utc(today.year, 1, 1)),
+        endDate: fmt(today),
+      ),
+      HeatmapDatePreset.lastYear => (
+        startDate: fmt(DateTime.utc(today.year - 1, 1, 1)),
+        endDate: fmt(DateTime.utc(today.year - 1, 12, 31)),
+      ),
+    };
+  }
+}
+
 /// A single simplified GPS track returned by `/api/v1/analytics/heatmap`.
 @immutable
 class HeatmapTrack {

@@ -70,9 +70,12 @@ enum AnalyticsZoneMetric {
 enum AnalyticsProgressionMetric {
   distance('distance'),
   time('time'),
+  elapsedTime('elapsed_time'),
   elevation('elevation'),
+  elevationLoss('elevation_loss'),
   count('count'),
-  stress('stress');
+  stress('stress'),
+  calories('calories');
 
   const AnalyticsProgressionMetric(this.apiValue);
 

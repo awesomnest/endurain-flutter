@@ -122,17 +122,53 @@ class _FakeAnalyticsService extends AnalyticsService {
     );
   }
 
+  String? lastHeatmapStartDate;
+  String? lastHeatmapEndDate;
+  final List<String> deletedSegmentIds = <String>[];
+
   @override
   Future<HeatmapData> getHeatmap({
     AnalyticsSportFilter sportCategory = AnalyticsSportFilter.all,
+    String? startDate,
+    String? endDate,
   }) async {
     heatmapCalls++;
+    lastHeatmapStartDate = startDate;
+    lastHeatmapEndDate = endDate;
     if (nextError != null) throw nextError!;
     return HeatmapData(
       sportCategory: sportCategory.apiValue,
       trackCount: 0,
       tracks: const <HeatmapTrack>[],
     );
+  }
+
+  @override
+  Future<PrivateSegmentItem> createSegment({
+    required String activityId,
+    required String name,
+    String? description,
+    required int startIndex,
+    required int endIndex,
+  }) async {
+    if (nextError != null) throw nextError!;
+    return PrivateSegmentItem(
+      id: 'seg-created',
+      name: name,
+      description: description,
+      sportCategory: 'ride',
+      distanceM: 1500,
+      elevationGainM: 45,
+      polyline: '??RT',
+      createdAt: DateTime.utc(2026, 6, 1),
+      version: 1,
+    );
+  }
+
+  @override
+  Future<void> deleteSegment(String segmentId) async {
+    if (nextError != null) throw nextError!;
+    deletedSegmentIds.add(segmentId);
   }
 
   @override
@@ -551,6 +587,38 @@ void main() {
     final failed = await settingsController.deleteAthleteSettings('as-2');
     expect(failed, isFalse);
     expect(settingsController.error.toString(), contains('conflict'));
+  });
+
+  test('applies heatmap date presets/custom range and creates/deletes segments', () async {
+    await controller.setHeatmapDatePreset(
+      HeatmapDatePreset.last90Days,
+      now: DateTime.utc(2026, 8, 14),
+    );
+    expect(controller.heatmapDatePreset, HeatmapDatePreset.last90Days);
+    expect(controller.heatmapStartDate, '2026-05-16');
+    expect(controller.heatmapEndDate, '2026-08-14');
+    expect(service.lastHeatmapStartDate, '2026-05-16');
+    expect(service.lastHeatmapEndDate, '2026-08-14');
+
+    await controller.setHeatmapCustomDateRange('2026-02-01', '2026-03-01');
+    expect(controller.heatmapDatePreset, HeatmapDatePreset.custom);
+    expect(service.lastHeatmapStartDate, '2026-02-01');
+    expect(service.lastHeatmapEndDate, '2026-03-01');
+
+    await controller.selectSection(AnalyticsSection.segments);
+    final created = await controller.createSegment(
+      activityId: 'act-1',
+      name: 'New Climb',
+      startIndex: 0,
+      endIndex: 10,
+    );
+    expect(created?.id, 'seg-created');
+    expect(controller.segments.first.id, 'seg-created');
+
+    final deleted = await controller.deleteSegment('seg-created');
+    expect(deleted, isTrue);
+    expect(service.deletedSegmentIds, ['seg-created']);
+    expect(controller.segments.any((s) => s.id == 'seg-created'), isFalse);
   });
 }
 

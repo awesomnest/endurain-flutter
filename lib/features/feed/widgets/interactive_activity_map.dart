@@ -7,6 +7,7 @@ import 'package:endurain/core/services/map_settings_repository.dart';
 import 'package:endurain/core/services/platform/url_launcher_service.dart';
 import 'package:endurain/core/theme/app_theme_tokens.dart';
 import 'package:endurain/core/theme/brand_colors.dart';
+import 'package:endurain/shared/map/map_style.dart';
 import 'package:endurain/shared/map/map_tile_layer.dart';
 import 'package:flutter_map/flutter_map.dart';
 import 'package:latlong2/latlong.dart';
@@ -14,9 +15,10 @@ import 'package:material_ui/material_ui.dart';
 
 /// Interactive route map backed by `flutter_map` and [buildMapTileLayers].
 ///
-/// Honors custom tile-server settings from [mapSettingsRepository], renders
-/// the route polyline with Start (green) and Finish (Maglia Rosa pink) markers,
-/// auto-fits bounds, and offers **Recenter** and **Full-Screen Map** actions.
+/// Honors custom tile-server and map-style settings from
+/// [mapSettingsRepository], renders the route polyline with Start (green) and
+/// Finish (Maglia Rosa pink) markers, auto-fits bounds, and offers **Recenter**
+/// and **Full-Screen Map** actions.
 class InteractiveActivityMap extends StatefulWidget {
   const InteractiveActivityMap({
     super.key,
@@ -27,6 +29,7 @@ class InteractiveActivityMap extends StatefulWidget {
     this.urlLauncher = const UrlLauncherService(),
     this.tileServerUrlOverride,
     this.tileAttributionOverride,
+    this.mapStyleOverride,
   });
 
   final List<LatLng> points;
@@ -36,6 +39,7 @@ class InteractiveActivityMap extends StatefulWidget {
   final UrlLauncherService urlLauncher;
   final String? tileServerUrlOverride;
   final String? tileAttributionOverride;
+  final MapStylePreference? mapStyleOverride;
 
   @override
   State<InteractiveActivityMap> createState() => _InteractiveActivityMapState();
@@ -45,6 +49,7 @@ class _InteractiveActivityMapState extends State<InteractiveActivityMap> {
   final MapController _mapController = MapController();
   late String _tileServerUrl;
   String? _tileAttribution;
+  late MapStylePreference _mapStyle;
 
   @override
   void initState() {
@@ -52,9 +57,12 @@ class _InteractiveActivityMapState extends State<InteractiveActivityMap> {
     _tileServerUrl =
         widget.tileServerUrlOverride ?? MapConstants.defaultTileServerUrl;
     _tileAttribution = widget.tileAttributionOverride;
+    _mapStyle =
+        widget.mapStyleOverride ??
+        widget.mapSettingsRepository?.cachedMapStyle ??
+        MapStylePreference.auto;
     widget.mapSettingsRepository?.changes?.addListener(_loadTileSettings);
-    if (widget.tileServerUrlOverride == null &&
-        widget.mapSettingsRepository != null) {
+    if (widget.mapSettingsRepository != null) {
       unawaited(_loadTileSettings());
     }
   }
@@ -62,13 +70,16 @@ class _InteractiveActivityMapState extends State<InteractiveActivityMap> {
   @override
   void didUpdateWidget(covariant InteractiveActivityMap oldWidget) {
     super.didUpdateWidget(oldWidget);
+    if (widget.mapStyleOverride != null &&
+        widget.mapStyleOverride != oldWidget.mapStyleOverride) {
+      _mapStyle = widget.mapStyleOverride!;
+    }
     if (oldWidget.mapSettingsRepository != widget.mapSettingsRepository) {
       oldWidget.mapSettingsRepository?.changes?.removeListener(
         _loadTileSettings,
       );
       widget.mapSettingsRepository?.changes?.addListener(_loadTileSettings);
-      if (widget.tileServerUrlOverride == null &&
-          widget.mapSettingsRepository != null) {
+      if (widget.mapSettingsRepository != null) {
         unawaited(_loadTileSettings());
       }
     }
@@ -87,17 +98,20 @@ class _InteractiveActivityMapState extends State<InteractiveActivityMap> {
       return;
     }
     try {
-      final url = await repo.getTileServerUrl();
-      final attribution = await repo.getTileAttribution();
+      final url = widget.tileServerUrlOverride ?? await repo.getTileServerUrl();
+      final attribution =
+          widget.tileAttributionOverride ?? await repo.getTileAttribution();
+      final style = widget.mapStyleOverride ?? await repo.getMapStyle();
       if (!mounted) {
         return;
       }
       setState(() {
         _tileServerUrl = url;
         _tileAttribution = attribution;
+        _mapStyle = style;
       });
     } catch (_) {
-      // Keep default OSM tiles if settings read fails.
+      // Keep current tile settings if repository read fails.
     }
   }
 
@@ -122,6 +136,7 @@ class _InteractiveActivityMapState extends State<InteractiveActivityMap> {
           title: widget.title ?? 'Activity Map',
           tileServerUrl: _tileServerUrl,
           tileAttribution: _tileAttribution,
+          mapStyle: _mapStyle,
           urlLauncher: widget.urlLauncher,
         ),
       ),
@@ -148,6 +163,7 @@ class _InteractiveActivityMapState extends State<InteractiveActivityMap> {
             points: widget.points,
             tileServerUrl: _tileServerUrl,
             tileAttribution: _tileAttribution,
+            mapStyle: _mapStyle,
             urlLauncher: widget.urlLauncher,
             padding: 28,
           ),
@@ -183,6 +199,7 @@ class _FullScreenActivityMapPage extends StatefulWidget {
     required this.title,
     required this.tileServerUrl,
     required this.tileAttribution,
+    required this.mapStyle,
     required this.urlLauncher,
   });
 
@@ -190,6 +207,7 @@ class _FullScreenActivityMapPage extends StatefulWidget {
   final String title;
   final String tileServerUrl;
   final String? tileAttribution;
+  final MapStylePreference mapStyle;
   final UrlLauncherService urlLauncher;
 
   @override
@@ -236,6 +254,7 @@ class _FullScreenActivityMapPageState
             points: widget.points,
             tileServerUrl: widget.tileServerUrl,
             tileAttribution: widget.tileAttribution,
+            mapStyle: widget.mapStyle,
             urlLauncher: widget.urlLauncher,
             padding: 48,
           ),
@@ -279,6 +298,7 @@ class _RouteFlutterMap extends StatelessWidget {
     required this.points,
     required this.tileServerUrl,
     required this.tileAttribution,
+    required this.mapStyle,
     required this.urlLauncher,
     required this.padding,
   });
@@ -287,6 +307,7 @@ class _RouteFlutterMap extends StatelessWidget {
   final List<LatLng> points;
   final String tileServerUrl;
   final String? tileAttribution;
+  final MapStylePreference mapStyle;
   final UrlLauncherService urlLauncher;
   final double padding;
 
@@ -315,6 +336,8 @@ class _RouteFlutterMap extends StatelessWidget {
           tileServerUrl: tileServerUrl,
           attribution: tileAttribution,
           urlLauncher: urlLauncher,
+          brightness: Theme.of(context).brightness,
+          mapStyle: mapStyle,
         ),
         if (points.length >= 2)
           PolylineLayer(

@@ -27,6 +27,7 @@ class _FakeApiClient extends ApiClient {
   @override
   Future<Map<String, dynamic>> getJsonObject(
     String endpoint, {
+    Map<String, String>? extraHeaders,
     required AppErrorCode failureCode,
     String? expectedOrigin,
     String? expectedProfileId,
@@ -39,6 +40,7 @@ class _FakeApiClient extends ApiClient {
   Future<Map<String, dynamic>> postJsonObject(
     String endpoint, {
     Map<String, dynamic>? body,
+    Map<String, String>? extraHeaders,
     required AppErrorCode failureCode,
     String? expectedOrigin,
     String? expectedProfileId,
@@ -291,80 +293,112 @@ void main() {
 
       final data = await service.getHeatmap(
         sportCategory: AnalyticsSportFilter.ride,
+        startDate: '2026-01-01',
+        endDate: '2026-06-30',
       );
 
       expect(
         apiClient.getEndpoints.single,
-        '/api/v1/analytics/heatmap?sport_category=ride',
+        '/api/v1/analytics/heatmap?sport_category=ride&start_date=2026-01-01&end_date=2026-06-30',
       );
       expect(data.trackCount, 1);
       expect(data.tracks.single.activityId, 'act-9');
     });
 
-    test('listSegments, listSegmentEfforts, and rematchSegment work', () async {
-      apiClient.onGet = (endpoint) {
-        if (endpoint.contains('/efforts')) {
+    test(
+      'listSegments, createSegment, deleteSegment, listSegmentEfforts, and rematchSegment work',
+      () async {
+        apiClient.onGet = (endpoint) {
+          if (endpoint.contains('/efforts')) {
+            return <String, dynamic>{
+              'items': [
+                {
+                  'id': 'eff-1',
+                  'segment_id': 'seg/1',
+                  'activity_id': 'act-2',
+                  'elapsed_seconds': 320,
+                  'moving_seconds': 315,
+                  'average_hr': 168,
+                  'average_power': 290,
+                  'average_speed': 8.5,
+                  'achieved_at': '2026-05-12T07:30:00Z',
+                },
+              ],
+            };
+          }
           return <String, dynamic>{
             'items': [
               {
-                'id': 'eff-1',
-                'segment_id': 'seg/1',
-                'activity_id': 'act-2',
-                'elapsed_seconds': 320,
-                'moving_seconds': 315,
-                'average_hr': 168,
-                'average_power': 290,
-                'average_speed': 8.5,
-                'achieved_at': '2026-05-12T07:30:00Z',
+                'id': 'seg/1',
+                'name': 'Hill Climb',
+                'description': 'Steep segment',
+                'sport_category': 'ride',
+                'distance_m': 2400,
+                'elevation_gain_m': 185,
+                'polyline': '??RT',
+                'created_at': '2026-01-15T12:00:00Z',
+                'version': 2,
               },
             ],
           };
-        }
-        return <String, dynamic>{
-          'items': [
-            {
-              'id': 'seg/1',
-              'name': 'Hill Climb',
-              'description': 'Steep segment',
-              'sport_category': 'ride',
-              'distance_m': 2400,
-              'elevation_gain_m': 185,
-              'polyline': '??RT',
-              'created_at': '2026-01-15T12:00:00Z',
-              'version': 2,
-            },
-          ],
         };
-      };
-      apiClient.onPost = (_) => <String, dynamic>{
-        'segment_id': 'seg/1',
-        'efforts_matched': 4,
-      };
+        apiClient.onPost = (endpoint) {
+          if (endpoint.endsWith('/segments')) {
+            return <String, dynamic>{
+              'id': 'seg-new',
+              'name': 'Valley Sprint',
+              'description': 'Flat',
+              'sport_category': 'ride',
+              'distance_m': 1500,
+              'elevation_gain_m': 10,
+              'polyline': '??RT',
+              'created_at': '2026-05-20T10:00:00Z',
+              'version': 1,
+            };
+          }
+          return <String, dynamic>{'segment_id': 'seg/1', 'efforts_matched': 4};
+        };
 
-      final segments = await service.listSegments(
-        pageNumber: 2,
-        numRecords: 10,
-      );
-      final efforts = await service.listSegmentEfforts('seg/1');
-      final rematch = await service.rematchSegment('seg/1');
+        final segments = await service.listSegments(
+          pageNumber: 2,
+          numRecords: 10,
+        );
+        final created = await service.createSegment(
+          activityId: 'act-1',
+          name: 'Valley Sprint',
+          description: 'Flat',
+          startIndex: 5,
+          endIndex: 42,
+        );
+        await service.deleteSegment('seg/1');
+        final efforts = await service.listSegmentEfforts('seg/1');
+        final rematch = await service.rematchSegment('seg/1');
 
-      expect(
-        apiClient.getEndpoints[0],
-        '/api/v1/analytics/segments?page_number=2&num_records=10',
-      );
-      expect(
-        apiClient.getEndpoints[1],
-        '/api/v1/analytics/segments/seg%2F1/efforts?page_number=1&num_records=25',
-      );
-      expect(
-        apiClient.postEndpoints.single,
-        '/api/v1/analytics/segments/seg%2F1/rematch',
-      );
-      expect(segments.single.name, 'Hill Climb');
-      expect(segments.single.version, 2);
-      expect(efforts.single.averagePower, 290);
-      expect(rematch.effortsMatched, 4);
-    });
+        expect(
+          apiClient.getEndpoints[0],
+          '/api/v1/analytics/segments?page_number=2&num_records=10',
+        );
+        expect(apiClient.postEndpoints[0], '/api/v1/analytics/segments');
+        expect(apiClient.lastPostBody, isNull); // overwritten by rematch POST
+        expect(created.id, 'seg-new');
+        expect(
+          apiClient.deleteEndpoints.single,
+          '/api/v1/analytics/segments/seg%2F1',
+        );
+        expect(
+          apiClient.getEndpoints[1],
+          '/api/v1/analytics/segments/seg%2F1/efforts?page_number=1&num_records=25',
+        );
+        expect(
+          apiClient.postEndpoints[1],
+          '/api/v1/analytics/segments/seg%2F1/rematch',
+        );
+        expect(segments.single.name, 'Hill Climb');
+        expect(segments.single.version, 2);
+        expect(efforts.single.averagePower, 290);
+        expect(rematch.effortsMatched, 4);
+      },
+    );
 
     test('getEddington, getCalendar, getRewind, and recompute work', () async {
       apiClient.onGet = (endpoint) {

@@ -1,15 +1,20 @@
+import 'package:endurain/features/analytics/controllers/analytics_segments_mixin.dart';
 import 'package:endurain/features/analytics/models/analytics_models.dart';
 import 'package:endurain/features/analytics/services/analytics_service.dart';
 import 'package:endurain/shared/state/safe_notifier.dart';
+import 'package:flutter/foundation.dart';
 
 /// Coordinates state, filters, and server requests for the Mobile Analytics
 /// dashboard across all six sections.
-class AnalyticsController extends SafeNotifier {
+class AnalyticsController extends SafeNotifier with AnalyticsSegmentsMixin {
   AnalyticsController({required AnalyticsService service, int? initialYear})
     : _service = service,
       _selectedYear = initialYear ?? DateTime.now().year;
 
   final AnalyticsService _service;
+
+  @override
+  AnalyticsService get analyticsService => _service;
 
   AnalyticsSection _selectedSection = AnalyticsSection.fitness;
   AnalyticsSportFilter _sportFilter = AnalyticsSportFilter.all;
@@ -17,14 +22,14 @@ class AnalyticsController extends SafeNotifier {
   AnalyticsZoneMetric _zoneMetric = AnalyticsZoneMetric.hr;
   AnalyticsProgressionMetric _progressionMetric =
       AnalyticsProgressionMetric.distance;
+  HeatmapDatePreset _heatmapDatePreset = HeatmapDatePreset.all;
+  String? _heatmapStartDate;
+  String? _heatmapEndDate;
   int _selectedYear;
 
   bool _isLoading = false;
   bool _isRecomputing = false;
   bool _isSavingAthleteSettings = false;
-  String? _rematchingSegmentId;
-  String? _expandedSegmentId;
-  String? _loadingEffortsSegmentId;
   Object? _error;
   String? _statusMessage;
 
@@ -35,9 +40,6 @@ class AnalyticsController extends SafeNotifier {
   YearProgressionsData? _yearProgressions;
   BestEffortsData? _bestEfforts;
   HeatmapData? _heatmap;
-  List<PrivateSegmentItem> _segments = const <PrivateSegmentItem>[];
-  final Map<String, List<SegmentEffortItem>> _segmentEfforts =
-      <String, List<SegmentEffortItem>>{};
   EddingtonData? _eddington;
   CalendarData? _calendar;
   RewindData? _rewind;
@@ -49,14 +51,14 @@ class AnalyticsController extends SafeNotifier {
   int get timeframeDays => _timeframeDays;
   AnalyticsZoneMetric get zoneMetric => _zoneMetric;
   AnalyticsProgressionMetric get progressionMetric => _progressionMetric;
+  HeatmapDatePreset get heatmapDatePreset => _heatmapDatePreset;
+  String? get heatmapStartDate => _heatmapStartDate;
+  String? get heatmapEndDate => _heatmapEndDate;
   int get selectedYear => _selectedYear;
 
   bool get isLoading => _isLoading;
   bool get isRecomputing => _isRecomputing;
   bool get isSavingAthleteSettings => _isSavingAthleteSettings;
-  String? get rematchingSegmentId => _rematchingSegmentId;
-  String? get expandedSegmentId => _expandedSegmentId;
-  String? get loadingEffortsSegmentId => _loadingEffortsSegmentId;
   Object? get error => _error;
   String? get statusMessage => _statusMessage;
 
@@ -66,12 +68,15 @@ class AnalyticsController extends SafeNotifier {
   YearProgressionsData? get yearProgressions => _yearProgressions;
   BestEffortsData? get bestEfforts => _bestEfforts;
   HeatmapData? get heatmap => _heatmap;
-  List<PrivateSegmentItem> get segments => _segments;
-  List<SegmentEffortItem>? effortsForSegment(String segmentId) =>
-      _segmentEfforts[segmentId];
   EddingtonData? get eddington => _eddington;
   CalendarData? get calendar => _calendar;
   RewindData? get rewind => _rewind;
+
+  @override
+  void setControllerError(Object? error) => _error = error;
+
+  @override
+  void setControllerStatus(String? message) => _statusMessage = message;
 
   /// Loads data for the currently active section.
   Future<void> refresh() => _loadSection(_selectedSection);
@@ -119,6 +124,37 @@ class AnalyticsController extends SafeNotifier {
     await _loadSection(AnalyticsSection.progressions);
   }
 
+  /// Applies a heatmap date preset and reloads the Heatmap section.
+  Future<void> setHeatmapDatePreset(
+    HeatmapDatePreset preset, {
+    DateTime? now,
+  }) async {
+    if (preset == HeatmapDatePreset.custom) return;
+    final range = preset.resolveDateRange(now ?? DateTime.now());
+    if (_heatmapDatePreset == preset &&
+        _heatmapStartDate == range.startDate &&
+        _heatmapEndDate == range.endDate) {
+      return;
+    }
+    _heatmapDatePreset = preset;
+    _heatmapStartDate = range.startDate;
+    _heatmapEndDate = range.endDate;
+    notify();
+    await _loadSection(AnalyticsSection.heatmap);
+  }
+
+  /// Applies an explicit custom ISO date range (`YYYY-MM-DD`) to the Heatmap.
+  Future<void> setHeatmapCustomDateRange(
+    String startDate,
+    String endDate,
+  ) async {
+    _heatmapDatePreset = HeatmapDatePreset.custom;
+    _heatmapStartDate = startDate;
+    _heatmapEndDate = endDate;
+    notify();
+    await _loadSection(AnalyticsSection.heatmap);
+  }
+
   /// Switches the calendar year shown in the Rewind / Calendar panel.
   Future<void> setSelectedYear(int year) async {
     if (_selectedYear == year) return;
@@ -127,75 +163,23 @@ class AnalyticsController extends SafeNotifier {
     await _loadSection(AnalyticsSection.rewind);
   }
 
-  /// Expands or collapses a private segment and loads its efforts on first
-  /// expansion.
-  Future<void> toggleSegmentExpanded(String segmentId) async {
-    if (_expandedSegmentId == segmentId) {
-      _expandedSegmentId = null;
-      notify();
-      return;
-    }
-
-    _expandedSegmentId = segmentId;
-    notify();
-
-    if (!_segmentEfforts.containsKey(segmentId)) {
-      await _loadSegmentEfforts(segmentId);
-    }
-  }
-
-  /// Triggers server-side rematching of a private segment and refreshes its
-  /// efforts.
-  Future<void> rematchSegment(String segmentId) async {
-    if (_rematchingSegmentId != null) return;
-    _rematchingSegmentId = segmentId;
-    _error = null;
-    _statusMessage = null;
-    notify();
-
-    try {
-      final result = await _service.rematchSegment(segmentId);
-      if (isDisposed) return;
-      _statusMessage = 'Matched ${result.effortsMatched} efforts';
-      _expandedSegmentId = segmentId;
-      await _loadSegmentEfforts(segmentId);
-    } catch (error) {
-      if (isDisposed) return;
-      _error = error;
-    } finally {
-      if (!isDisposed) {
-        _rematchingSegmentId = null;
-        notify();
-      }
-    }
-  }
-
   /// Triggers a full analytics recompute on the server and reloads the active
   /// section.
   Future<void> recompute() async {
     if (_isRecomputing) return;
     _isRecomputing = true;
-    _error = null;
-    _statusMessage = null;
-    notify();
-
-    try {
-      final result = await _service.recompute();
-      if (isDisposed) return;
-      _segmentEfforts.clear();
-      _statusMessage =
-          'Processed ${result.activitiesProcessed} activities · '
-          '${result.segmentsMatched} segment matches';
-      await _loadSection(_selectedSection);
-    } catch (error) {
-      if (isDisposed) return;
-      _error = error;
-    } finally {
-      if (!isDisposed) {
-        _isRecomputing = false;
-        notify();
-      }
-    }
+    await runControllerGuard(
+      onClear: () => _isRecomputing = false,
+      action: () async {
+        final result = await _service.recompute();
+        if (isDisposed) return;
+        clearSegmentEffortsCache();
+        _statusMessage =
+            'Processed ${result.activitiesProcessed} activities · '
+            '${result.segmentsMatched} segment matches';
+        await _loadSection(_selectedSection);
+      },
+    );
   }
 
   /// Loads only effective-dated athlete settings (used by standalone Settings
@@ -205,7 +189,6 @@ class AnalyticsController extends SafeNotifier {
     _isLoading = true;
     _error = null;
     notify();
-
     try {
       final settings = await _service.fetchAthleteSettings();
       if (_isStale(generation)) return;
@@ -312,22 +295,32 @@ class AnalyticsController extends SafeNotifier {
   }) async {
     if (_isSavingAthleteSettings) return false;
     _isSavingAthleteSettings = true;
+    return runControllerGuard(
+      onClear: () => _isSavingAthleteSettings = false,
+      action: () async {
+        await action();
+        if (!isDisposed) _statusMessage = successMessage;
+      },
+    );
+  }
+
+  @override
+  Future<bool> runControllerGuard({
+    required VoidCallback onClear,
+    required Future<void> Function() action,
+  }) async {
     _error = null;
     _statusMessage = null;
     notify();
-
     try {
       await action();
-      if (isDisposed) return true;
-      _statusMessage = successMessage;
       return true;
     } catch (error) {
-      if (isDisposed) return false;
-      _error = error;
+      if (!isDisposed) _error = error;
       return false;
     } finally {
       if (!isDisposed) {
-        _isSavingAthleteSettings = false;
+        onClear();
         notify();
       }
     }
@@ -354,7 +347,6 @@ class AnalyticsController extends SafeNotifier {
     _isLoading = true;
     _error = null;
     notify();
-
     try {
       switch (section) {
         case AnalyticsSection.fitness:
@@ -392,13 +384,15 @@ class AnalyticsController extends SafeNotifier {
         case AnalyticsSection.heatmap:
           final heatmap = await _service.getHeatmap(
             sportCategory: _sportFilter,
+            startDate: _heatmapStartDate,
+            endDate: _heatmapEndDate,
           );
           if (_isStale(generation)) return;
           _heatmap = heatmap;
         case AnalyticsSection.segments:
-          final segments = await _service.listSegments();
+          final fetched = await _service.listSegments();
           if (_isStale(generation)) return;
-          _segments = segments;
+          replaceSegments(fetched);
         case AnalyticsSection.rewind:
           final eddingtonSport = _sportFilter == AnalyticsSportFilter.all
               ? AnalyticsSportFilter.ride
@@ -427,27 +421,6 @@ class AnalyticsController extends SafeNotifier {
     }
   }
 
-  Future<void> _loadSegmentEfforts(String segmentId) async {
-    _loadingEffortsSegmentId = segmentId;
-    notify();
-
-    try {
-      final efforts = await _service.listSegmentEfforts(segmentId);
-      if (isDisposed) return;
-      _segmentEfforts[segmentId] = efforts;
-    } catch (error) {
-      if (isDisposed) return;
-      _error = error;
-    } finally {
-      if (!isDisposed) {
-        if (_loadingEffortsSegmentId == segmentId) {
-          _loadingEffortsSegmentId = null;
-        }
-        notify();
-      }
-    }
-  }
-
   bool _isStale(int generation) =>
       isDisposed || generation != _requestGeneration;
 
@@ -458,7 +431,7 @@ class AnalyticsController extends SafeNotifier {
       AnalyticsSection.progressions =>
         _yearProgressions != null && _bestEfforts != null,
       AnalyticsSection.heatmap => _heatmap != null,
-      AnalyticsSection.segments => _segments.isNotEmpty,
+      AnalyticsSection.segments => segments.isNotEmpty,
       AnalyticsSection.rewind =>
         _eddington != null && _calendar != null && _rewind != null,
     };

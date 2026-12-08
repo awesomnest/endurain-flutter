@@ -7,6 +7,8 @@ abstract class MultipartUploadAdapter {
     required Map<String, String> headers,
     required String filePath,
     required String fieldName,
+    String method = 'POST',
+    Duration? timeout,
   });
 }
 
@@ -25,8 +27,10 @@ class HttpMultipartUploadAdapter implements MultipartUploadAdapter {
     required Map<String, String> headers,
     required String filePath,
     required String fieldName,
+    String method = 'POST',
+    Duration? timeout,
   }) async {
-    final request = http.MultipartRequest('POST', url);
+    final request = http.MultipartRequest(method, url);
     request.headers.addAll(headers);
     request.files.add(await http.MultipartFile.fromPath(fieldName, filePath));
 
@@ -35,6 +39,7 @@ class HttpMultipartUploadAdapter implements MultipartUploadAdapter {
     // token. A multipart body cannot be replayed, so the policy returns the
     // redirect response unfollowed and the upload fails visibly instead of
     // shipping the token (and the GPX) to whatever the server pointed at.
-    return _client.send(request);
+    final future = _client.send(request);
+    return timeout == null ? future : future.timeout(timeout);
   }
 }

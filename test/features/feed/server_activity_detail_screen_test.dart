@@ -330,5 +330,38 @@ void main() {
         expect(controller.routePoints.first.latitude, closeTo(38.5, 1e-4));
       },
     );
+
+    test(
+      'ServerActivityStreams.fromJson preserves 0-based indices and aligned elevation',
+      () {
+        final streams = ServerActivityStreams.fromJson(const <String, dynamic>{
+          'items': [
+            {
+              'stream_type': 'map',
+              'stream_waypoints': [
+                {'lat': 45.0, 'lon': 6.0},
+                {'lat': null, 'lon': null}, // invalid waypoint at index 1
+                {'lat': 45.01, 'lon': 6.01},
+              ],
+            },
+            {
+              'stream_type': 'elevation',
+              'stream_waypoints': [
+                {'ele': 700.0},
+                {'ele': 750.0},
+                {'ele': 820.0},
+              ],
+            },
+          ],
+        });
+
+        expect(streams.indexedMapPoints, hasLength(2));
+        expect(streams.indexedMapPoints[0].index, 0);
+        expect(streams.indexedMapPoints[0].elevationMeters, 700.0);
+        expect(streams.indexedMapPoints[1].index, 2);
+        expect(streams.indexedMapPoints[1].elevationMeters, 820.0);
+        expect(streams.mapPoints, hasLength(2));
+      },
+    );
   });
 }

@@ -4,6 +4,7 @@ import 'package:endurain/core/services/platform/url_launcher_service.dart';
 import 'package:endurain/core/theme/app_theme_tokens.dart';
 import 'package:endurain/features/activity/services/gpx_route_parser.dart';
 import 'package:endurain/l10n/app_localizations.dart';
+import 'package:endurain/shared/map/map_style.dart';
 import 'package:endurain/shared/map/map_tile_layer.dart';
 import 'package:flutter_map/flutter_map.dart';
 import 'package:latlong2/latlong.dart';
@@ -19,6 +20,7 @@ class ActivityRouteMap extends StatelessWidget {
     required this.tileServerUrl,
     required this.urlLauncher,
     this.tileAttribution,
+    this.mapStyle,
     this.height = defaultHeight,
   });
 
@@ -31,6 +33,11 @@ class ActivityRouteMap extends StatelessWidget {
   /// Attribution of a custom tile source; null shows the OpenStreetMap credit.
   final String? tileAttribution;
 
+  /// Optional map style preference. Defaults to [MapStylePreference.auto] for
+  /// the standard OpenStreetMap source, or [MapStylePreference.standard] when a
+  /// custom tile server URL is supplied without an explicit preference.
+  final MapStylePreference? mapStyle;
+
   /// Opens the attribution link.
   final UrlLauncherService urlLauncher;
   final double height;
@@ -41,6 +48,11 @@ class ActivityRouteMap extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final points = route.points;
+    final effectiveStyle =
+        mapStyle ??
+        (tileServerUrl == MapConstants.defaultTileServerUrl
+            ? MapStylePreference.auto
+            : MapStylePreference.standard);
 
     return Semantics(
       container: true,
@@ -57,6 +69,8 @@ class ActivityRouteMap extends StatelessWidget {
                 tileServerUrl: tileServerUrl,
                 attribution: tileAttribution,
                 urlLauncher: urlLauncher,
+                brightness: theme.brightness,
+                mapStyle: effectiveStyle,
               ),
               PolylineLayer(
                 polylines: [

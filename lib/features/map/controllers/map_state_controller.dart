@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:endurain/core/constants/map_constants.dart';
 import 'package:endurain/core/location/location_service.dart';
 import 'package:endurain/core/services/map_settings_repository.dart';
+import 'package:endurain/shared/map/map_style.dart';
 import 'package:endurain/shared/state/safe_notifier.dart';
 import 'package:geolocator/geolocator.dart';
 import 'package:latlong2/latlong.dart';
@@ -11,7 +12,8 @@ class MapStateController extends SafeNotifier {
   MapStateController({
     required this._locationService,
     required MapSettingsRepository mapSettingsRepository,
-  }) : _mapSettingsRepository = mapSettingsRepository;
+  }) : _mapSettingsRepository = mapSettingsRepository,
+       _mapStyle = mapSettingsRepository.cachedMapStyle;
 
   final LocationService _locationService;
   final MapSettingsRepository _mapSettingsRepository;
@@ -31,6 +33,7 @@ class MapStateController extends SafeNotifier {
   );
   String _tileServerUrl = MapConstants.defaultTileServerUrl;
   String? _tileAttribution;
+  MapStylePreference _mapStyle;
   bool _isLoadingLocation = false;
   bool _hasLocationPermission = false;
   bool _isLocationLocked = true;
@@ -41,6 +44,7 @@ class MapStateController extends SafeNotifier {
 
   /// Attribution of the custom tile source, or null for OpenStreetMap.
   String? get tileAttribution => _tileAttribution;
+  MapStylePreference get mapStyle => _mapStyle;
   bool get isLoadingLocation => _isLoadingLocation;
   bool get hasLocationPermission => _hasLocationPermission;
   bool get isLocationLocked => _isLocationLocked;
@@ -52,7 +56,7 @@ class MapStateController extends SafeNotifier {
     }
     _initialized = true;
     // The map outlives the settings screens and sign-in/out, so re-read the
-    // tile URL whenever it is saved or the connected server changes.
+    // tile URL and style whenever they are saved or the connected server changes.
     _mapSettingsRepository.changes?.addListener(_handleSettingsChanged);
 
     await Future.wait([_loadSettings(), _loadUserLocation()]);
@@ -69,9 +73,11 @@ class MapStateController extends SafeNotifier {
     final generation = ++_settingsGeneration;
     final String tileServerUrl;
     final String? tileAttribution;
+    final MapStylePreference mapStyle;
     try {
       tileServerUrl = await _mapSettingsRepository.getTileServerUrl();
       tileAttribution = await _mapSettingsRepository.getTileAttribution();
+      mapStyle = await _mapSettingsRepository.getMapStyle();
     } catch (_) {
       // Storage unavailable: keep drawing with the URL already in use.
       return;
@@ -81,6 +87,7 @@ class MapStateController extends SafeNotifier {
     }
     _tileServerUrl = tileServerUrl;
     _tileAttribution = tileAttribution;
+    _mapStyle = mapStyle;
     notify();
   }
 

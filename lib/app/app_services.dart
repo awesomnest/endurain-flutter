@@ -1,5 +1,6 @@
 import 'package:endurain/app/app_infrastructure.dart';
 import 'package:endurain/app/local_data_deletion.dart';
+import 'package:endurain/app/modules/account_module.dart';
 import 'package:endurain/app/modules/activity_module.dart';
 import 'package:endurain/app/modules/analytics_module.dart';
 import 'package:endurain/app/modules/auth_module.dart';
@@ -85,6 +86,10 @@ class AppServices {
     connectionChanges: _connectionChanges,
   );
   late final UpdatesModule _updates = UpdatesModule(infra: _infra);
+  late final AccountModule _account = AccountModule(
+    infra: _infra,
+    auth: _auth,
+  );
 
   Future<({int maxHr, int restingHr})?> _fetchLatestServerHrZones() async {
     final records = await _analytics.service.fetchAthleteSettings();
@@ -130,6 +135,7 @@ class AppServices {
   AnalyticsModule get analytics => _analytics;
   FeedModule get feed => _feed;
   UpdatesModule get updates => _updates;
+  AccountModule get account => _account;
 
   // ── Cross-module builders ──────────────────────────────────────────────────
 

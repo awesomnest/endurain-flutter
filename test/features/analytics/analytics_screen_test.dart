@@ -263,6 +263,8 @@ class _ScreenFakeAnalyticsService extends AnalyticsService {
   @override
   Future<HeatmapData> getHeatmap({
     AnalyticsSportFilter sportCategory = AnalyticsSportFilter.all,
+    String? startDate,
+    String? endDate,
   }) async {
     if (nextError != null) throw nextError!;
     if (emptyMode) {
@@ -630,12 +632,24 @@ void main() {
         expect(find.text('Personal Records · Run'), findsOneWidget);
         expect(find.text('5K'), findsOneWidget);
         expect(find.text('305 W'), findsOneWidget);
-        for (final metricLabel in const ['Time', 'Climb', 'Count', 'Stress']) {
-          await tester.tap(find.text(metricLabel));
+        for (final metricLabel in const [
+          'Time Rode',
+          'Total Time',
+          'Climb',
+          'Descent',
+          'Activities',
+          'Load',
+          'Calories',
+        ]) {
+          final chip = find.text(metricLabel);
+          await tester.ensureVisible(chip);
+          await tester.tap(chip);
           await tester.pumpAndSettle();
         }
 
         // 4. Heatmap panel
+        await tester.drag(find.byType(ListView).first, const Offset(0, 400));
+        await tester.pumpAndSettle();
         await tester.tap(
           find.byKey(const ValueKey<String>('analytics-section-heatmap')),
         );

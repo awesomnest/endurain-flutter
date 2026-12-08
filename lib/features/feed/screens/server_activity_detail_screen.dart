@@ -8,6 +8,9 @@ import 'package:endurain/core/services/platform/url_launcher_service.dart';
 import 'package:endurain/core/theme/brand_colors.dart';
 import 'package:endurain/core/utils/error_localizations.dart';
 import 'package:endurain/core/utils/platform_utils.dart';
+import 'package:endurain/features/analytics/models/analytics_models.dart';
+import 'package:endurain/features/analytics/screens/segment_creator_screen.dart';
+import 'package:endurain/features/analytics/services/analytics_service.dart';
 import 'package:endurain/features/feed/controllers/edit_activity_controller.dart';
 import 'package:endurain/features/feed/controllers/server_activity_detail_controller.dart';
 import 'package:endurain/features/feed/models/feed_models.dart';
@@ -38,13 +41,14 @@ enum ActivityDetailOutcome { updated, deleted }
 /// Rich server activity detail screen combining an interactive route map,
 /// activity header, full unit-aware metrics, Elevate training load & zones,
 /// multi-overlay telemetry stream charts, activity & Immich photos, laps table,
-/// owner editing, and notes/device metadata.
+/// owner editing, segment creation, and notes/device metadata.
 class ServerActivityDetailScreen extends StatefulWidget {
   const ServerActivityDetailScreen({
     super.key,
     this.controller,
     this.createController,
     this.createEditController,
+    this.analyticsService,
     this.mapSettingsRepository,
     this.urlLauncher = const UrlLauncherService(),
     this.tileServerUrlOverride,
@@ -57,6 +61,7 @@ class ServerActivityDetailScreen extends StatefulWidget {
   final ServerActivityDetailController? controller;
   final ServerActivityDetailController Function()? createController;
   final FeedEditControllerFactory? createEditController;
+  final AnalyticsService? analyticsService;
   final MapSettingsRepository? mapSettingsRepository;
   final UrlLauncherService urlLauncher;
   final String? tileServerUrlOverride;
@@ -102,6 +107,27 @@ class _ServerActivityDetailScreenState extends State<ServerActivityDetailScreen>
     if (result.updated != null) {
       _controller.applyEditedSummary(result.updated!);
     }
+  }
+
+  Future<void> _openSegmentCreator(ServerActivitySummary summary) async {
+    final analyticsService = widget.analyticsService;
+    final indexedPoints = _controller.streams.indexedMapPoints;
+    if (analyticsService == null || indexedPoints.length < 2) {
+      return;
+    }
+    await Navigator.of(context).push<PrivateSegmentItem>(
+      MaterialPageRoute<PrivateSegmentItem>(
+        builder: (_) => SegmentCreatorScreen(
+          activityId: summary.id,
+          activityName: summary.name,
+          points: indexedPoints,
+          analyticsService: analyticsService,
+          mapSettingsRepository: widget.mapSettingsRepository,
+          urlLauncher: widget.urlLauncher,
+          tileServerUrlOverride: widget.tileServerUrlOverride,
+        ),
+      ),
+    );
   }
 
   @override
@@ -204,6 +230,10 @@ class _ServerActivityDetailScreenState extends State<ServerActivityDetailScreen>
         !hasInteractiveMap &&
         summary.mapThumbnailUrl != null &&
         summary.mapThumbnailUrl!.isNotEmpty;
+    final canCreateSegment =
+        _controller.isOwner &&
+        widget.analyticsService != null &&
+        _controller.streams.indexedMapPoints.length >= 2;
     final deviceLabel = summary.deviceLabel;
     final showPhotos =
         _controller.isOwner ||
@@ -226,6 +256,21 @@ class _ServerActivityDetailScreenState extends State<ServerActivityDetailScreen>
           urlLauncher: widget.urlLauncher,
           tileServerUrlOverride: widget.tileServerUrlOverride,
         ),
+        if (canCreateSegment) ...[
+          const SizedBox(height: UIConstants.paddingCompact),
+          AdaptiveButton(
+            key: const ValueKey<String>('activity-detail-create-segment-button'),
+            label: 'Create Segment',
+            variant: AdaptiveButtonVariant.secondary,
+            icon: const AdaptiveIcon(
+              materialIcon: Icons.flag_outlined,
+              cupertinoIcon: CupertinoIcons.flag,
+              size: 16,
+            ),
+            expand: true,
+            onPressed: () => unawaited(_openSegmentCreator(summary)),
+          ),
+        ],
         const SizedBox(height: UIConstants.paddingMedium),
       ] else if (hasThumbnailFallback) ...[
         ActivityFallbackMapThumbnail(

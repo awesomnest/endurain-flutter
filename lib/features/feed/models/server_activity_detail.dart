@@ -36,12 +36,28 @@ class StreamSample {
   final double? elapsedSeconds;
 }
 
+/// One GPS waypoint from the raw `map` stream retaining its original 0-based
+/// `stream_waypoints` index and optional aligned elevation in meters.
+@immutable
+class IndexedMapPoint {
+  const IndexedMapPoint({
+    required this.index,
+    required this.point,
+    this.elevationMeters,
+  });
+
+  final int index;
+  final LatLng point;
+  final double? elevationMeters;
+}
+
 /// Decoded GPS track and telemetry streams from
 /// `GET /api/v1/activities/{id}/streams`.
 @immutable
 class ServerActivityStreams {
   const ServerActivityStreams({
     this.mapPoints = const <LatLng>[],
+    this.indexedMapPoints = const <IndexedMapPoint>[],
     this.elevation = const <StreamSample>[],
     this.heartRate = const <StreamSample>[],
     this.power = const <StreamSample>[],
@@ -54,6 +70,7 @@ class ServerActivityStreams {
   static const ServerActivityStreams empty = ServerActivityStreams();
 
   final List<LatLng> mapPoints;
+  final List<IndexedMapPoint> indexedMapPoints;
   final List<StreamSample> elevation;
   final List<StreamSample> heartRate;
   final List<StreamSample> power;
@@ -87,11 +104,10 @@ class ServerActivityStreams {
 
   factory ServerActivityStreams.fromJson(Map<String, dynamic> json) {
     final rawItems = json['items'];
-    if (rawItems is! List) {
-      return ServerActivityStreams.empty;
-    }
+    if (rawItems is! List) return ServerActivityStreams.empty;
 
-    var mapPoints = const <LatLng>[];
+    List<Object?>? rawMapWaypoints;
+    List<Object?>? rawElevationWaypoints;
     var elevation = const <StreamSample>[];
     var heartRate = const <StreamSample>[];
     var power = const <StreamSample>[];
@@ -101,20 +117,16 @@ class ServerActivityStreams {
     var temperature = const <StreamSample>[];
 
     for (final entry in rawItems) {
-      if (entry is! Map) {
-        continue;
-      }
+      if (entry is! Map) continue;
       final stream = entry.map((k, v) => MapEntry(k.toString(), v));
       final type = _normalizeStreamType(stream['stream_type']);
       final waypoints = stream['stream_waypoints'];
-      if (type == null || waypoints is! List) {
-        continue;
-      }
-
+      if (type == null || waypoints is! List) continue;
       switch (type) {
         case 'map':
-          mapPoints = _parseMapWaypoints(waypoints);
+          rawMapWaypoints = waypoints;
         case 'elevation':
+          rawElevationWaypoints = waypoints;
           elevation = _parseNumericWaypoints(waypoints, 'ele');
         case 'heart_rate':
           heartRate = _parseNumericWaypoints(waypoints, 'hr');
@@ -131,8 +143,18 @@ class ServerActivityStreams {
       }
     }
 
+    final indexedMapPoints = rawMapWaypoints == null
+        ? const <IndexedMapPoint>[]
+        : _parseIndexedMapWaypoints(rawMapWaypoints, rawElevationWaypoints);
+    final mapPoints = indexedMapPoints.isEmpty
+        ? const <LatLng>[]
+        : List<LatLng>.unmodifiable(<LatLng>[
+            for (final pt in indexedMapPoints) pt.point,
+          ]);
+
     return ServerActivityStreams(
       mapPoints: mapPoints,
+      indexedMapPoints: indexedMapPoints,
       elevation: elevation,
       heartRate: heartRate,
       power: power,
@@ -316,22 +338,31 @@ String? _normalizeStreamType(Object? value) {
   };
 }
 
-List<LatLng> _parseMapWaypoints(List<Object?> waypoints) {
-  final points = <LatLng>[];
-  for (final entry in waypoints) {
-    if (entry is! Map) {
-      continue;
-    }
+List<IndexedMapPoint> _parseIndexedMapWaypoints(
+  List<Object?> waypoints,
+  List<Object?>? elevationWaypoints,
+) {
+  final alignedEle =
+      elevationWaypoints != null && elevationWaypoints.length == waypoints.length
+      ? elevationWaypoints
+      : null;
+  final points = <IndexedMapPoint>[];
+  for (var i = 0; i < waypoints.length; i++) {
+    final entry = waypoints[i];
+    if (entry is! Map) continue;
     final lat = readFeedDouble(entry['lat']);
     final lon = readFeedDouble(entry['lon']);
-    if (lat == null || lon == null) {
-      continue;
+    if (lat == null || lon == null) continue;
+    if (lat < -90 || lat > 90 || lon < -180 || lon > 180) continue;
+    double? ele = readFeedDouble(entry['ele']);
+    if (ele == null && alignedEle != null && alignedEle[i] is Map) {
+      ele = readFeedDouble((alignedEle[i] as Map)['ele']);
     }
-    if (lat >= -90 && lat <= 90 && lon >= -180 && lon <= 180) {
-      points.add(LatLng(lat, lon));
-    }
+    points.add(
+      IndexedMapPoint(index: i, point: LatLng(lat, lon), elevationMeters: ele),
+    );
   }
-  return List<LatLng>.unmodifiable(points);
+  return List<IndexedMapPoint>.unmodifiable(points);
 }
 
 List<StreamSample> _parseNumericWaypoints(
@@ -341,13 +372,9 @@ List<StreamSample> _parseNumericWaypoints(
   final samples = <StreamSample>[];
   DateTime? firstTimestamp;
   for (final entry in waypoints) {
-    if (entry is! Map) {
-      continue;
-    }
+    if (entry is! Map) continue;
     final value = readFeedDouble(entry[valueKey]);
-    if (value == null) {
-      continue;
-    }
+    if (value == null) continue;
     final rawTime = entry['time'];
     double? elapsed;
     if (rawTime is num && rawTime.isFinite) {
@@ -381,12 +408,8 @@ List<double> computeCumulativeDistances({
   required int sampleCount,
   required double? totalDistanceMeters,
 }) {
-  if (sampleCount <= 0) {
-    return const <double>[];
-  }
-  if (sampleCount == 1) {
-    return const <double>[0.0];
-  }
+  if (sampleCount <= 0) return const <double>[];
+  if (sampleCount == 1) return const <double>[0.0];
 
   final hasTotalDistance =
       totalDistanceMeters != null &&
@@ -420,8 +443,7 @@ List<double> computeCumulativeDistances({
               curr.elapsedSeconds! > prev.elapsedSeconds!)
           ? (curr.elapsedSeconds! - prev.elapsedSeconds!)
           : 1.0;
-      final avgSpeed = math.max(0.0, (prev.value + curr.value) * 0.5);
-      total += avgSpeed * dt;
+      total += math.max(0.0, (prev.value + curr.value) * 0.5) * dt;
       cumulative.add(total);
     }
     if (total > 0) {
@@ -438,13 +460,11 @@ List<double> computeCumulativeDistances({
         totalDistanceMeters * i / (sampleCount - 1),
     ]);
   }
-
   return const <double>[];
 }
 
-List<double> _scaleSeries(List<double> values, double factor) {
-  return <double>[for (final v in values) v * factor];
-}
+List<double> _scaleSeries(List<double> values, double factor) =>
+    <double>[for (final v in values) v * factor];
 
 double _haversineMeters(LatLng a, LatLng b) {
   const earthRadiusMeters = 6371000.0;
@@ -460,9 +480,7 @@ double _haversineMeters(LatLng a, LatLng b) {
 }
 
 List<double> _resampleSeries(List<double> source, int targetCount) {
-  if (source.length == targetCount) {
-    return List<double>.unmodifiable(source);
-  }
+  if (source.length == targetCount) return List<double>.unmodifiable(source);
   final maxSourceIndex = source.length - 1;
   final result = <double>[];
   for (var i = 0; i < targetCount; i++) {

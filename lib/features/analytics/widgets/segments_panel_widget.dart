@@ -1,6 +1,10 @@
+import 'dart:async';
+
+import 'package:cupertino_ui/cupertino_ui.dart';
 import 'package:endurain/core/constants/ui_constants.dart';
 import 'package:endurain/core/theme/app_theme_tokens.dart';
 import 'package:endurain/core/theme/brand_colors.dart';
+import 'package:endurain/core/utils/platform_utils.dart';
 import 'package:endurain/features/analytics/models/analytics_models.dart';
 import 'package:endurain/features/analytics/services/polyline_decoder.dart';
 import 'package:endurain/features/analytics/widgets/analytics_formatters.dart';
@@ -8,8 +12,8 @@ import 'package:endurain/shared/adaptive/adaptive.dart';
 import 'package:endurain/shared/widgets/training_metric_info_button.dart';
 import 'package:material_ui/material_ui.dart';
 
-/// Displays private GPS segments with expandable matched efforts and a
-/// server-side Rematch action per segment.
+/// Displays private GPS segments with expandable matched efforts, server-side
+/// Rematch, and Delete actions per segment.
 class SegmentsPanelWidget extends StatelessWidget {
   const SegmentsPanelWidget({
     super.key,
@@ -20,15 +24,19 @@ class SegmentsPanelWidget extends StatelessWidget {
     required this.effortsForSegment,
     required this.onToggleExpand,
     required this.onRematch,
+    this.deletingSegmentId,
+    this.onDeleteSegment,
   });
 
   final List<PrivateSegmentItem> segments;
   final String? expandedSegmentId;
   final String? loadingEffortsSegmentId;
   final String? rematchingSegmentId;
+  final String? deletingSegmentId;
   final List<SegmentEffortItem>? Function(String segmentId) effortsForSegment;
   final ValueChanged<String> onToggleExpand;
   final ValueChanged<String> onRematch;
+  final ValueChanged<String>? onDeleteSegment;
 
   @override
   Widget build(BuildContext context) {
@@ -75,9 +83,14 @@ class SegmentsPanelWidget extends StatelessWidget {
             isLoadingEfforts: loadingEffortsSegmentId == segments[i].id,
             isRematching: rematchingSegmentId == segments[i].id,
             rematchDisabled: rematchingSegmentId != null,
+            isDeleting: deletingSegmentId == segments[i].id,
+            deleteDisabled: deletingSegmentId != null,
             efforts: effortsForSegment(segments[i].id),
             onToggleExpand: () => onToggleExpand(segments[i].id),
             onRematch: () => onRematch(segments[i].id),
+            onDelete: onDeleteSegment == null
+                ? null
+                : () => onDeleteSegment!(segments[i].id),
           ),
           if (i < segments.length - 1)
             const SizedBox(height: UIConstants.paddingMedium),
@@ -94,9 +107,12 @@ class _SegmentCard extends StatelessWidget {
     required this.isLoadingEfforts,
     required this.isRematching,
     required this.rematchDisabled,
+    required this.isDeleting,
+    required this.deleteDisabled,
     required this.efforts,
     required this.onToggleExpand,
     required this.onRematch,
+    this.onDelete,
   });
 
   final PrivateSegmentItem segment;
@@ -104,9 +120,63 @@ class _SegmentCard extends StatelessWidget {
   final bool isLoadingEfforts;
   final bool isRematching;
   final bool rematchDisabled;
+  final bool isDeleting;
+  final bool deleteDisabled;
   final List<SegmentEffortItem>? efforts;
   final VoidCallback onToggleExpand;
   final VoidCallback onRematch;
+  final VoidCallback? onDelete;
+
+  Future<void> _confirmDelete(BuildContext context) async {
+    final bool? confirmed;
+    if (PlatformUtils.isApplePlatform) {
+      confirmed = await showCupertinoDialog<bool>(
+        context: context,
+        builder: (dialogContext) => CupertinoAlertDialog(
+          title: const Text('Delete Segment'),
+          content: Text(
+            'Delete "${segment.name}" and its matched efforts? '
+            'This cannot be undone.',
+          ),
+          actions: [
+            CupertinoDialogAction(
+              onPressed: () => Navigator.of(dialogContext).pop(false),
+              child: const Text('Cancel'),
+            ),
+            CupertinoDialogAction(
+              isDestructiveAction: true,
+              onPressed: () => Navigator.of(dialogContext).pop(true),
+              child: const Text('Delete'),
+            ),
+          ],
+        ),
+      );
+    } else {
+      confirmed = await showDialog<bool>(
+        context: context,
+        builder: (dialogContext) => AlertDialog(
+          title: const Text('Delete Segment'),
+          content: Text(
+            'Delete "${segment.name}" and its matched efforts? '
+            'This cannot be undone.',
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(dialogContext).pop(false),
+              child: const Text('Cancel'),
+            ),
+            TextButton(
+              onPressed: () => Navigator.of(dialogContext).pop(true),
+              child: const Text('Delete'),
+            ),
+          ],
+        ),
+      );
+    }
+    if (confirmed == true) {
+      onDelete?.call();
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -182,6 +252,23 @@ class _SegmentCard extends StatelessWidget {
                   ),
                 ),
               ),
+              if (onDelete != null) ...[
+                IconButton(
+                  key: ValueKey<String>('segment-delete-${segment.id}'),
+                  tooltip: 'Delete segment',
+                  icon: isDeleting
+                      ? const SizedBox(
+                          width: 16,
+                          height: 16,
+                          child: AdaptiveLoadingIndicator(),
+                        )
+                      : Icon(Icons.delete_outline, color: brand.hr, size: 20),
+                  onPressed: deleteDisabled
+                      ? null
+                      : () => unawaited(_confirmDelete(context)),
+                ),
+                const SizedBox(width: 4),
+              ],
               AdaptiveButton(
                 label: isRematching ? 'Matching...' : 'Rematch',
                 variant: AdaptiveButtonVariant.secondary,

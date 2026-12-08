@@ -7,12 +7,13 @@ import 'package:endurain/features/map/controllers/tile_server_settings_controlle
 import 'package:endurain/l10n/app_localizations.dart';
 import 'package:endurain/shared/adaptive/adaptive.dart';
 import 'package:endurain/shared/layout/readable_content.dart';
+import 'package:endurain/shared/map/map_style.dart';
 import 'package:endurain/shared/state/owned_controllers.dart';
 import 'package:material_ui/material_ui.dart';
 
-/// Lets a signed-in user change the tile server the map draws from.
+/// Lets a signed-in user choose the map basemap style and custom tile server.
 ///
-/// The value is stored for the connected server only. Signing in again
+/// The tile URL is stored for the connected server only. Signing in again
 /// replaces it with the server's own tile setting (see
 /// `MapSettingsRepository.saveFromServerSettings`).
 class TileServerSettingsScreen extends StatefulWidget {
@@ -41,6 +42,11 @@ class _TileServerSettingsScreenState extends State<TileServerSettingsScreen>
   final _tileServerUrlController = TextEditingController();
   late final TileServerSettingsController _controller;
 
+  static final Map<MapStylePreference, String> _styleLabels =
+      <MapStylePreference, String>{
+        for (final style in MapStylePreference.values) style: style.label,
+      };
+
   @override
   void initState() {
     super.initState();
@@ -61,6 +67,16 @@ class _TileServerSettingsScreenState extends State<TileServerSettingsScreen>
     await _controller.load();
     if (mounted && !_controller.hasLoadError) {
       _tileServerUrlController.text = _controller.tileServerUrl;
+    }
+  }
+
+  Future<void> _selectMapStyle(MapStylePreference style) async {
+    try {
+      await _controller.setMapStyle(style);
+    } catch (e) {
+      if (mounted) {
+        await DialogUtils.showErrorDialog(context, e);
+      }
     }
   }
 
@@ -124,11 +140,26 @@ class _TileServerSettingsScreenState extends State<TileServerSettingsScreen>
     }
   }
 
+  String _styleDescription(MapStylePreference style) {
+    return switch (style) {
+      MapStylePreference.auto =>
+        'Follows your light or dark app theme using high-contrast CARTO tiles.',
+      MapStylePreference.dark =>
+        'Always uses CARTO Dark Matter tiles for low-glare readability.',
+      MapStylePreference.light =>
+        'Always uses CARTO Positron light tiles for crisp route contrast.',
+      MapStylePreference.standard =>
+        'Uses the custom or OpenStreetMap tile server URL configured below.',
+    };
+  }
+
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context)!;
-    final noteStyle = Theme.of(context).textTheme.bodySmall
-        ?.copyWith(color: Theme.of(context).colorScheme.onSurfaceVariant);
+    final theme = Theme.of(context);
+    final noteStyle = theme.textTheme.bodySmall?.copyWith(
+      color: theme.colorScheme.onSurfaceVariant,
+    );
 
     return AdaptiveScaffold(
       title: l10n.mapTilesSettingsTitle,
@@ -163,6 +194,22 @@ class _TileServerSettingsScreenState extends State<TileServerSettingsScreen>
             child: ListView(
               padding: readableContentPadding(context),
               children: [
+                Text(
+                  'Map Style',
+                  style: theme.textTheme.titleSmall?.copyWith(
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+                const SizedBox(height: UIConstants.paddingSmall),
+                AdaptiveSegmentedControl<MapStylePreference>(
+                  key: const ValueKey<String>('map-style-selector'),
+                  labels: _styleLabels,
+                  selected: _controller.mapStyle,
+                  onChanged: (style) => unawaited(_selectMapStyle(style)),
+                ),
+                const SizedBox(height: UIConstants.paddingSmall),
+                Text(_styleDescription(_controller.mapStyle), style: noteStyle),
+                const SizedBox(height: UIConstants.paddingLarge),
                 AdaptiveTextFormField(
                   label: l10n.tileServerUrl,
                   placeholder: l10n.tileServerUrlHint,
