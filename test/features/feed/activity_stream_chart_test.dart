@@ -228,5 +228,126 @@ void main() {
         expect(find.text('158 bpm'), findsOneWidget);
       },
     );
+
+    testWidgets(
+      'Distance mode plots & scrubs proportionally to real distance (50% X maps to 50% distance, not 50% time)',
+      (tester) async {
+        // Ride with 9 samples (t = 0..800s):
+        // - First 50% of time (indices 0..4, t=0..400s): slow climb covering 2 km (20% of distance).
+        //   At 50% time (index 4): distance = 2000m, elevation = 500m, HR = 180 bpm.
+        // - Second 50% of time (indices 4..8, t=400..800s): fast descent covering 8 km (80% of distance).
+        //   Specifically cumulative distances:
+        //   [0, 500, 1000, 1500, 2000, 3500, 5000, 7500, 10000] m.
+        //   At 50% distance (index 6, 5000m): elevation = 300m, HR = 145 bpm.
+        // Build speed samples whose trapezoidal integration gives exact
+        // [0, 500, 1000, 1500, 2000, 3500, 5000, 7500, 10000] meters over 100s steps:
+        // Step averages needed: 5, 5, 5, 5, 15, 15, 25, 25 m/s -> piecewise via mapPoints
+        // along constant longitude (1 deg lat ≈ 111.195 km -> 1 km ≈ 0.0089932 deg):
+        const degPerKm = 0.008993216;
+        const kmMarks = <double>[0, 0.5, 1.0, 1.5, 2.0, 3.5, 5.0, 7.5, 10.0];
+        final mapPoints = <LatLng>[
+          for (final km in kmMarks) LatLng(45.0 + km * degPerKm, 6.0),
+        ];
+        const eleValues = <double>[100, 200, 300, 400, 500, 400, 300, 200, 100];
+        const hrValues = <double>[130, 145, 160, 172, 180, 162, 145, 132, 120];
+        final nonUniformStreams = ServerActivityStreams(
+          mapPoints: mapPoints,
+          elevation: <StreamSample>[
+            for (var i = 0; i < kmMarks.length; i++)
+              StreamSample(
+                index: i,
+                value: eleValues[i],
+                elapsedSeconds: i * 100.0,
+              ),
+          ],
+          heartRate: <StreamSample>[
+            for (var i = 0; i < kmMarks.length; i++)
+              StreamSample(
+                index: i,
+                value: hrValues[i],
+                elapsedSeconds: i * 100.0,
+              ),
+          ],
+        );
+
+        var xMode = StreamXAxisMode.distance;
+        await tester.pumpWidget(
+          TestMaterialApp(
+            child: StatefulBuilder(
+              builder: (context, setState) => Scaffold(
+                body: SingleChildScrollView(
+                  child: ActivityStreamChart(
+                    streams: nonUniformStreams,
+                    selectedMetrics: const <ActivityStreamMetric>[
+                      ActivityStreamMetric.elevation,
+                      ActivityStreamMetric.heartRate,
+                    ],
+                    onToggleMetric: (_) {},
+                    xAxisMode: xMode,
+                    onXAxisModeChanged: (next) => setState(() => xMode = next),
+                    totalDistanceMeters: 10000,
+                    measurementSystem: MeasurementSystem.metric,
+                  ),
+                ),
+              ),
+            ),
+          ),
+        );
+
+        final chartFinder = find.byWidgetPredicate(
+          (widget) =>
+              widget is CustomPaint &&
+              widget.painter is ActivityStreamAreaPainter,
+        );
+        final painter =
+            tester.widget<CustomPaint>(chartFinder).painter!
+                as ActivityStreamAreaPainter;
+
+        expect(painter.xMin, closeTo(0.0, 1e-6));
+        expect(painter.xMax, closeTo(10000.0, 1e-3));
+        expect(painter.xTickLabels, <String>[
+          '0',
+          '2.5',
+          '5.0',
+          '7.5',
+          '10 km',
+        ]);
+
+        // Verify plotted X coordinates inside plotRect:
+        // Index 4 (50% of time, 20% of distance) MUST plot at 20% X, NOT 50%!
+        // Index 6 (75% of time, 50% of distance) MUST plot at 50% X!
+        const plotRect = Rect.fromLTRB(0, 0, 1000, 200);
+        final eleSeries = painter.series.first;
+        final fiftyPercentTimePt = painter.pointForIndex(
+          plotRect,
+          eleSeries,
+          4,
+        );
+        final fiftyPercentDistPt = painter.pointForIndex(
+          plotRect,
+          eleSeries,
+          6,
+        );
+        expect(fiftyPercentTimePt.dx, closeTo(200.0, 1.0));
+        expect(fiftyPercentDistPt.dx, closeTo(500.0, 1.0));
+
+        // Tap exact horizontal midpoint of the plot area (50% X in Distance mode).
+        final rect = tester.getRect(chartFinder);
+        final plotLeft = rect.left + ActivityStreamAreaPainter.leftAxisWidth;
+        final plotRight =
+            rect.right - ActivityStreamAreaPainter.rightAxisWidthFor(2);
+        final plotMidX = (plotLeft + plotRight) / 2.0;
+        await tester.tapAt(Offset(plotMidX, rect.center.dy));
+        await tester.pumpAndSettle();
+
+        // Must display 5.00 km (50% of 10 km) and index 6's values (300 m, 145 bpm),
+        // NOT index 4's 50%-time values (500 m, 180 bpm)!
+        expect(find.text('5.00 km'), findsOneWidget);
+        expect(find.text('300 m'), findsOneWidget);
+        expect(find.text('145 bpm'), findsOneWidget);
+        expect(find.text('500 m'), findsNothing);
+        expect(find.text('180 bpm'), findsNothing);
+      },
+    );
   });
 }

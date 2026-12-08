@@ -64,6 +64,36 @@ void main() {
               title: 'Elevate Training Load',
               keyword: 'Intensity Factor (IF)',
             ),
+            (
+              topic: TrainingMetricInfoTopic.fitnessPmc,
+              title: 'Fitness, Fatigue & Form (PMC)',
+              keyword: '42-day',
+            ),
+            (
+              topic: TrainingMetricInfoTopic.progressions,
+              title: 'Year Progressions',
+              keyword: 'cumulative',
+            ),
+            (
+              topic: TrainingMetricInfoTopic.bestEfforts,
+              title: 'Personal Records & Best Efforts',
+              keyword: 'peak average power',
+            ),
+            (
+              topic: TrainingMetricInfoTopic.heatmap,
+              title: 'Activity Heatmap',
+              keyword: 'overlapping tracks',
+            ),
+            (
+              topic: TrainingMetricInfoTopic.segments,
+              title: 'Private Segments',
+              keyword: 'Rematch',
+            ),
+            (
+              topic: TrainingMetricInfoTopic.eddingtonRewind,
+              title: 'Eddington Number & Rewind',
+              keyword: 'Eddington Number (E)',
+            ),
           ];
 
       for (final entry in topics) {

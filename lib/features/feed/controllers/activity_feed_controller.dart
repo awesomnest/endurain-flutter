@@ -1,7 +1,9 @@
 import 'dart:async';
 
 import 'package:endurain/features/feed/models/feed_models.dart';
+import 'package:endurain/features/feed/models/immich_models.dart';
 import 'package:endurain/features/feed/services/activity_feed_service.dart';
+import 'package:endurain/features/feed/services/immich_service.dart';
 import 'package:endurain/shared/state/safe_notifier.dart';
 import 'package:flutter/foundation.dart';
 
@@ -13,10 +15,12 @@ import 'package:flutter/foundation.dart';
 class ActivityFeedController extends SafeNotifier {
   ActivityFeedController({
     required ActivityFeedService service,
+    ImmichService? immichService,
     Listenable? connectionChanges,
     int pageSize = 20,
     FeedScope initialScope = FeedScope.mine,
   }) : _service = service,
+       _immichService = immichService,
        _connectionChanges = connectionChanges,
        _pageSize = pageSize,
        _scope = initialScope {
@@ -24,6 +28,7 @@ class ActivityFeedController extends SafeNotifier {
   }
 
   final ActivityFeedService _service;
+  final ImmichService? _immichService;
   final Listenable? _connectionChanges;
   final int _pageSize;
 
@@ -32,6 +37,8 @@ class ActivityFeedController extends SafeNotifier {
     FeedScope.mine: _ScopeFeedState(),
     FeedScope.following: _ScopeFeedState(),
   };
+  final Map<String, ImmichActivityPhotoSummary> _immichPhotoSummaries =
+      <String, ImmichActivityPhotoSummary>{};
 
   FeedScope get scope => _scope;
 
@@ -43,6 +50,10 @@ class ActivityFeedController extends SafeNotifier {
   @visibleForTesting
   List<ServerActivitySummary> itemsFor(FeedScope target) =>
       List<ServerActivitySummary>.unmodifiable(_states[target]!.items);
+
+  /// Cached Immich photo summary for an owned activity, if available.
+  ImmichActivityPhotoSummary? immichSummaryFor(String activityId) =>
+      _immichPhotoSummaries[activityId];
 
   bool get isLoading => _current.isLoading;
   bool get isRefreshing => _current.isRefreshing;
@@ -99,6 +110,7 @@ class ActivityFeedController extends SafeNotifier {
     state.loadMoreError = null;
     notify();
 
+    var newlyAddedIds = const <String>[];
     try {
       final slice = await _service.getFeed(
         scope: target,
@@ -109,13 +121,13 @@ class ActivityFeedController extends SafeNotifier {
         return;
       }
       final existingIds = state.items.map((item) => item.id).toSet();
-      final appended = <ServerActivitySummary>[
-        ...state.items,
+      final added = <ServerActivitySummary>[
         for (final item in slice.items)
           if (existingIds.add(item.id)) item,
       ];
+      newlyAddedIds = <String>[for (final item in added) item.id];
       state
-        ..items = appended
+        ..items = <ServerActivitySummary>[...state.items, ...added]
         ..nextCursor = slice.nextCursor
         ..isLoadingMore = false
         ..loadMoreError = null;
@@ -128,6 +140,16 @@ class ActivityFeedController extends SafeNotifier {
         ..loadMoreError = error;
     }
     notify();
+
+    if (target == FeedScope.mine && newlyAddedIds.isNotEmpty) {
+      unawaited(
+        _fetchImmichPhotoSummaries(
+          newlyAddedIds,
+          generation: generation,
+          replaceExisting: false,
+        ),
+      );
+    }
   }
 
   Future<void> _fetchFirstPage(
@@ -147,6 +169,7 @@ class ActivityFeedController extends SafeNotifier {
       ..loadMoreError = null;
     notify();
 
+    var loadedIds = const <String>[];
     try {
       final slice = await _service.getFeed(
         scope: target,
@@ -155,6 +178,7 @@ class ActivityFeedController extends SafeNotifier {
       if (isDisposed || state.generation != generation) {
         return;
       }
+      loadedIds = <String>[for (final item in slice.items) item.id];
       state
         ..items = List<ServerActivitySummary>.of(slice.items)
         ..nextCursor = slice.nextCursor
@@ -173,6 +197,47 @@ class ActivityFeedController extends SafeNotifier {
         ..error = error;
     }
     notify();
+
+    if (target == FeedScope.mine && loadedIds.isNotEmpty) {
+      unawaited(
+        _fetchImmichPhotoSummaries(
+          loadedIds,
+          generation: generation,
+          replaceExisting: true,
+        ),
+      );
+    }
+  }
+
+  Future<void> _fetchImmichPhotoSummaries(
+    List<String> activityIds, {
+    required int generation,
+    required bool replaceExisting,
+  }) async {
+    final immich = _immichService;
+    if (immich == null || activityIds.isEmpty) {
+      return;
+    }
+    try {
+      final response = await immich.getActivityPhotoSummaries(activityIds);
+      final mineState = _states[FeedScope.mine]!;
+      if (isDisposed || mineState.generation != generation) {
+        return;
+      }
+      if (replaceExisting) {
+        _immichPhotoSummaries.clear();
+      }
+      if (!response.configured || !response.enabled || response.error != null) {
+        notify();
+        return;
+      }
+      if (response.summaries.isNotEmpty) {
+        _immichPhotoSummaries.addAll(response.summaries);
+      }
+      notify();
+    } catch (_) {
+      // Immich summary enrichment is strictly best-effort and never blocks feed.
+    }
   }
 
   void _handleConnectionChanged() {
@@ -182,6 +247,7 @@ class ActivityFeedController extends SafeNotifier {
     for (final state in _states.values) {
       state.reset();
     }
+    _immichPhotoSummaries.clear();
     notify();
     unawaited(_fetchFirstPage(_scope, isRefresh: false));
   }

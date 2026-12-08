@@ -225,6 +225,9 @@ class AnalyticsService {
     int? ftpWatts,
     int? runningThresholdPaceSecKm,
     double? weightKg,
+    List<ZoneBoundModel>? hrZones,
+    List<ZoneBoundModel>? powerZones,
+    List<ZoneBoundModel>? paceZones,
   }) async {
     final json = await _apiClient.postJsonObject(
       _endpoint('athlete-settings'),
@@ -236,6 +239,9 @@ class AnalyticsService {
         ftpWatts: ftpWatts,
         runningThresholdPaceSecKm: runningThresholdPaceSecKm,
         weightKg: weightKg,
+        hrZones: hrZones,
+        powerZones: powerZones,
+        paceZones: paceZones,
       ),
       failureCode: AppErrorCode.unexpectedResponseFormat,
     );
@@ -253,6 +259,9 @@ class AnalyticsService {
     int? ftpWatts,
     int? runningThresholdPaceSecKm,
     double? weightKg,
+    List<ZoneBoundModel>? hrZones,
+    List<ZoneBoundModel>? powerZones,
+    List<ZoneBoundModel>? paceZones,
     required int version,
   }) async {
     final encodedId = Uri.encodeComponent(settingsId);
@@ -266,6 +275,9 @@ class AnalyticsService {
         ftpWatts: ftpWatts,
         runningThresholdPaceSecKm: runningThresholdPaceSecKm,
         weightKg: weightKg,
+        hrZones: hrZones,
+        powerZones: powerZones,
+        paceZones: paceZones,
       ),
       extraHeaders: {ApiConstants.ifMatchHeader: '"$version"'},
       failureCode: AppErrorCode.unexpectedResponseFormat,
@@ -290,7 +302,15 @@ class AnalyticsService {
     int? ftpWatts,
     int? runningThresholdPaceSecKm,
     double? weightKg,
+    List<ZoneBoundModel>? hrZones,
+    List<ZoneBoundModel>? powerZones,
+    List<ZoneBoundModel>? paceZones,
   }) {
+    List<Map<String, dynamic>>? serializeZones(List<ZoneBoundModel>? zones) {
+      if (zones == null || zones.isEmpty) return null;
+      return <Map<String, dynamic>>[for (final z in zones) z.toJson()];
+    }
+
     return <String, dynamic>{
       'effective_from': effectiveFrom,
       'max_hr': maxHr,
@@ -299,9 +319,9 @@ class AnalyticsService {
       'ftp_watts': ftpWatts,
       'running_threshold_pace_sec_km': runningThresholdPaceSecKm,
       'weight_kg': weightKg,
-      'hr_zones_json': null,
-      'power_zones_json': null,
-      'pace_zones_json': null,
+      'hr_zones_json': serializeZones(hrZones),
+      'power_zones_json': serializeZones(powerZones),
+      'pace_zones_json': serializeZones(paceZones),
     };
   }
 

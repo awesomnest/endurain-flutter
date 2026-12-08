@@ -763,6 +763,50 @@ void main() {
         );
       },
     );
+
+    test('parses and serializes custom hr_zones_json, power_zones_json, and pace_zones_json', () async {
+      final hrZones = defaultHrZones(190, 50, lthr: 170);
+      final powerZones = defaultPowerZones(280);
+      final paceZones = defaultPaceZones(255);
+
+      apiClient.onPost = (_) => <String, dynamic>{
+        'id': 'as-z',
+        'effective_from': '2026-07-01',
+        'max_hr': 190,
+        'resting_hr': 50,
+        'lthr': 170,
+        'ftp_watts': 280,
+        'running_threshold_pace_sec_km': 255,
+        'weight_kg': 70.0,
+        'hr_zones_json': [for (final z in hrZones) z.toJson()],
+        'power_zones_json': [for (final z in powerZones) z.toJson()],
+        'pace_zones_json': [for (final z in paceZones) z.toJson()],
+        'version': 1,
+      };
+
+      final created = await service.createAthleteSettings(
+        effectiveFrom: '2026-07-01',
+        maxHr: 190,
+        restingHr: 50,
+        lthr: 170,
+        ftpWatts: 280,
+        runningThresholdPaceSecKm: 255,
+        weightKg: 70.0,
+        hrZones: hrZones,
+        powerZones: powerZones,
+        paceZones: paceZones,
+      );
+
+      expect(created.hasCustomHrZones, isTrue);
+      expect(created.hasCustomPowerZones, isTrue);
+      expect(created.hasCustomPaceZones, isTrue);
+      expect(created.hrZones, hasLength(5));
+      expect(created.powerZones, hasLength(7));
+      expect(created.paceZones, hasLength(5));
+      expect(apiClient.lastPostBody!['hr_zones_json'], hasLength(5));
+      expect(apiClient.lastPostBody!['power_zones_json'], hasLength(7));
+      expect(apiClient.lastPostBody!['pace_zones_json'], hasLength(5));
+    });
   });
 
   group('AnalyticsModule', () {

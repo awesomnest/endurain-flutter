@@ -11,6 +11,7 @@ class SettingsDestinations {
     required this.serverSettings,
     this.appearance,
     this.appUpdates,
+    this.athleteZones,
     required this.language,
     required this.units,
     required this.tileServer,
@@ -29,6 +30,7 @@ class SettingsDestinations {
   final WidgetBuilder serverSettings;
   final WidgetBuilder? appearance;
   final WidgetBuilder? appUpdates;
+  final WidgetBuilder? athleteZones;
   final WidgetBuilder language;
   final WidgetBuilder units;
   final WidgetBuilder tileServer;

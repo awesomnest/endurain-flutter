@@ -126,6 +126,38 @@ class ImmichService {
     );
   }
 
+  /// Fetches batch Immich photo counts & preview thumbnails for a list of
+  /// activity IDs (`POST /api/v1/immich/activities/photo-summaries`).
+  ///
+  /// Degrades gracefully to [ImmichPhotoSummariesResponse.empty] on `404`,
+  /// `403`, or any transient network error so the feed never blocks or fails.
+  Future<ImmichPhotoSummariesResponse> getActivityPhotoSummaries(
+    List<String> activityIds,
+  ) async {
+    final ids = <String>[
+      for (final id in activityIds)
+        if (id.trim().isNotEmpty) id.trim(),
+    ];
+    if (ids.isEmpty) {
+      return ImmichPhotoSummariesResponse.empty;
+    }
+    try {
+      final json = await _apiClient.postJsonObject(
+        _endpoint('/immich/activities/photo-summaries'),
+        body: <String, dynamic>{'activity_ids': ids},
+        failureCode: AppErrorCode.unexpectedResponseFormat,
+      );
+      final origin = await _safeReadOrigin();
+      return ImmichPhotoSummariesResponse.fromJson(
+        json,
+        resolveAssetUrl: (raw) =>
+            ActivityFeedService.resolveAssetUrl(raw, origin: origin),
+      );
+    } catch (_) {
+      return ImmichPhotoSummariesResponse.empty;
+    }
+  }
+
   Future<String?> _safeReadOrigin() async {
     final reader = _readServerOrigin;
     if (reader == null) {

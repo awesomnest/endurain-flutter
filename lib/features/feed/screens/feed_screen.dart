@@ -335,6 +335,9 @@ class _FeedScreenState extends State<FeedScreen> with OwnedControllers {
         FeedActivityCard(
           key: ValueKey<String>('feed-card-${items[i].id}'),
           activity: items[i],
+          immichPhotoSummary: controller.scope == FeedScope.mine
+              ? controller.immichSummaryFor(items[i].id)
+              : null,
           measurementSystem: widget.measurementSystem,
           onTap: () => _openActivityDetail(items[i]),
         ),

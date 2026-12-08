@@ -198,6 +198,29 @@ class AnalyticsController extends SafeNotifier {
     }
   }
 
+  /// Loads only effective-dated athlete settings (used by standalone Settings
+  /// shortcuts such as `AthleteZonesScreen`).
+  Future<void> loadAthleteSettings() async {
+    final generation = ++_requestGeneration;
+    _isLoading = true;
+    _error = null;
+    notify();
+
+    try {
+      final settings = await _service.fetchAthleteSettings();
+      if (_isStale(generation)) return;
+      _athleteSettings = _sortAthleteSettings(settings);
+    } catch (error) {
+      if (_isStale(generation)) return;
+      _error = error;
+    } finally {
+      if (!_isStale(generation)) {
+        _isLoading = false;
+        notify();
+      }
+    }
+  }
+
   /// Creates a dated athlete threshold profile and refreshes the list.
   Future<bool> createAthleteSettings({
     required String effectiveFrom,
@@ -207,6 +230,9 @@ class AnalyticsController extends SafeNotifier {
     int? ftpWatts,
     int? runningThresholdPaceSecKm,
     double? weightKg,
+    List<ZoneBoundModel>? hrZones,
+    List<ZoneBoundModel>? powerZones,
+    List<ZoneBoundModel>? paceZones,
   }) => _runAthleteSettingsMutation(
     successMessage: 'Athlete settings saved.',
     action: () async {
@@ -218,6 +244,9 @@ class AnalyticsController extends SafeNotifier {
         ftpWatts: ftpWatts,
         runningThresholdPaceSecKm: runningThresholdPaceSecKm,
         weightKg: weightKg,
+        hrZones: hrZones,
+        powerZones: powerZones,
+        paceZones: paceZones,
       );
       if (isDisposed) return;
       _athleteSettings = _sortAthleteSettings([..._athleteSettings, created]);
@@ -234,6 +263,9 @@ class AnalyticsController extends SafeNotifier {
     int? ftpWatts,
     int? runningThresholdPaceSecKm,
     double? weightKg,
+    List<ZoneBoundModel>? hrZones,
+    List<ZoneBoundModel>? powerZones,
+    List<ZoneBoundModel>? paceZones,
     required int version,
   }) => _runAthleteSettingsMutation(
     successMessage: 'Athlete settings updated.',
@@ -247,6 +279,9 @@ class AnalyticsController extends SafeNotifier {
         ftpWatts: ftpWatts,
         runningThresholdPaceSecKm: runningThresholdPaceSecKm,
         weightKg: weightKg,
+        hrZones: hrZones,
+        powerZones: powerZones,
+        paceZones: paceZones,
         version: version,
       );
       if (isDisposed) return;
@@ -337,7 +372,7 @@ class AnalyticsController extends SafeNotifier {
           }
         case AnalyticsSection.zones:
           final zones = await _service.getZoneDistribution(
-            days: _timeframeDays,
+            days: _timeframeDays <= 0 ? 365 : _timeframeDays,
             metric: _zoneMetric,
             sportCategory: _sportFilter,
           );

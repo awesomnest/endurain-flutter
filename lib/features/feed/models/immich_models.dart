@@ -146,3 +146,94 @@ class ImmichActivityPhotosResponse {
     );
   }
 }
+
+/// Per-activity Immich photo count and preview thumbnails returned by
+/// `POST /api/v1/immich/activities/photo-summaries`.
+@immutable
+class ImmichActivityPhotoSummary {
+  const ImmichActivityPhotoSummary({
+    required this.count,
+    this.thumbnails = const <String>[],
+  });
+
+  final int count;
+  final List<String> thumbnails;
+
+  factory ImmichActivityPhotoSummary.fromJson(
+    Map<String, dynamic> json, {
+    FeedAssetUrlResolver? resolveAssetUrl,
+  }) {
+    final rawThumbs = json['thumbnails'];
+    final thumbnails = <String>[];
+    if (rawThumbs is List) {
+      for (final entry in rawThumbs) {
+        final raw = readFeedString(entry);
+        if (raw == null || raw.isEmpty) {
+          continue;
+        }
+        final resolved = resolveAssetUrl != null ? resolveAssetUrl(raw) : raw;
+        if (resolved != null && resolved.isNotEmpty) {
+          thumbnails.add(resolved);
+        }
+      }
+    }
+    final parsedCount = readFeedInt(json['count']) ?? thumbnails.length;
+    return ImmichActivityPhotoSummary(
+      count: parsedCount < 0 ? 0 : parsedCount,
+      thumbnails: List<String>.unmodifiable(thumbnails),
+    );
+  }
+}
+
+/// Batch response envelope from
+/// `POST /api/v1/immich/activities/photo-summaries`.
+@immutable
+class ImmichPhotoSummariesResponse {
+  const ImmichPhotoSummariesResponse({
+    this.configured = false,
+    this.enabled = false,
+    this.summaries = const <String, ImmichActivityPhotoSummary>{},
+    this.error,
+  });
+
+  static const ImmichPhotoSummariesResponse empty =
+      ImmichPhotoSummariesResponse();
+
+  final bool configured;
+  final bool enabled;
+  final Map<String, ImmichActivityPhotoSummary> summaries;
+  final String? error;
+
+  factory ImmichPhotoSummariesResponse.fromJson(
+    Map<String, dynamic> json, {
+    FeedAssetUrlResolver? resolveAssetUrl,
+  }) {
+    final rawSummaries = json['summaries'];
+    final summaries = <String, ImmichActivityPhotoSummary>{};
+    if (rawSummaries is Map) {
+      for (final entry in rawSummaries.entries) {
+        final key = entry.key.toString().trim();
+        final value = entry.value;
+        if (key.isEmpty || value is! Map) {
+          continue;
+        }
+        final map = value.map((k, v) => MapEntry(k.toString(), v));
+        final summary = ImmichActivityPhotoSummary.fromJson(
+          map,
+          resolveAssetUrl: resolveAssetUrl,
+        );
+        if (summary.count > 0 || summary.thumbnails.isNotEmpty) {
+          summaries[key] = summary;
+        }
+      }
+    }
+    return ImmichPhotoSummariesResponse(
+      configured: readFeedBool(json['configured']),
+      enabled: readFeedBool(json['enabled']),
+      summaries: Map<String, ImmichActivityPhotoSummary>.unmodifiable(
+        summaries,
+      ),
+      error: readFeedString(json['error']),
+    );
+  }
+}

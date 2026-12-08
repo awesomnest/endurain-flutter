@@ -5,6 +5,7 @@ import 'package:endurain/features/analytics/models/analytics_models.dart';
 import 'package:endurain/features/analytics/services/polyline_decoder.dart';
 import 'package:endurain/features/analytics/widgets/analytics_formatters.dart';
 import 'package:endurain/shared/adaptive/adaptive.dart';
+import 'package:endurain/shared/widgets/training_metric_info_button.dart';
 import 'package:material_ui/material_ui.dart';
 
 /// Displays private GPS segments with expandable matched efforts and a
@@ -31,10 +32,33 @@ class SegmentsPanelWidget extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final header = Row(
+      children: [
+        Text(
+          'Private Segments',
+          style: TextStyle(
+            fontSize: AppThemeTokens.fontSizeItem,
+            fontWeight: FontWeight.w700,
+            color: analyticsTextColor(context),
+          ),
+        ),
+        const SizedBox(width: 4),
+        const TrainingMetricInfoButton(topic: TrainingMetricInfoTopic.segments),
+      ],
+    );
+
     if (segments.isEmpty) {
-      return const AnalyticsCard(
-        child: AdaptiveEmptyStateText(
-          message: 'No private segments yet. Create segments from activities.',
+      return AnalyticsCard(
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            header,
+            const SizedBox(height: UIConstants.paddingSmall),
+            const AdaptiveEmptyStateText(
+              message:
+                  'No private segments yet. Create segments from activities.',
+            ),
+          ],
         ),
       );
     }
@@ -42,6 +66,8 @@ class SegmentsPanelWidget extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
+        header,
+        const SizedBox(height: UIConstants.paddingCompact),
         for (var i = 0; i < segments.length; i++) ...[
           _SegmentCard(
             segment: segments[i],

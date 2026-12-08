@@ -1,15 +1,36 @@
 import 'package:endurain/core/models/app_exception.dart';
 import 'package:endurain/core/models/measurement_system.dart';
+import 'package:endurain/core/network/api_client.dart';
 import 'package:endurain/features/feed/controllers/activity_feed_controller.dart';
 import 'package:endurain/features/feed/controllers/server_activity_detail_controller.dart';
 import 'package:endurain/features/feed/models/feed_models.dart';
+import 'package:endurain/features/feed/models/immich_models.dart';
 import 'package:endurain/features/feed/models/server_activity_detail.dart';
 import 'package:endurain/features/feed/screens/feed_screen.dart';
+import 'package:endurain/features/feed/services/immich_service.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../helpers/widget_test_app.dart';
 import 'fake_activity_feed_service.dart';
+
+class _FakeFeedImmichService extends ImmichService {
+  _FakeFeedImmichService({required this.onPhotoSummaries})
+    : super(apiClient: ApiClient());
+
+  final Future<ImmichPhotoSummariesResponse> Function(List<String> ids)
+  onPhotoSummaries;
+
+  final List<List<String>> requestedBatches = <List<String>>[];
+
+  @override
+  Future<ImmichPhotoSummariesResponse> getActivityPhotoSummaries(
+    List<String> activityIds,
+  ) async {
+    requestedBatches.add(List<String>.of(activityIds));
+    return onPhotoSummaries(activityIds);
+  }
+}
 
 void main() {
   group('FeedScreen', () {
@@ -112,6 +133,86 @@ void main() {
       expect(find.text('Activity Metrics'), findsOneWidget);
       expect(service.detailCalls, <String>['mine-1']);
     });
+
+    testWidgets(
+      'displays photo count badge, Immich corner pill, and +N overflow on feed cards',
+      (tester) async {
+        final service = FakeActivityFeedService(
+          onGetFeed: ({required scope, required numRecords, cursor}) async =>
+              const ActivityFeedSlice(
+                items: <ServerActivitySummary>[
+                  ServerActivitySummary(
+                    id: 'photo-act-1',
+                    name: 'Dolomites Photo Ride',
+                    activityType: 'ride',
+                    distance: 82000,
+                    totalTimerTime: 10800,
+                    media: <ActivityMediaItem>[
+                      ActivityMediaItem(
+                        id: 'up-1',
+                        activityId: 'photo-act-1',
+                        mediaType: 'image',
+                        url: 'https://example.test/media/up-1.jpg',
+                      ),
+                    ],
+                  ),
+                ],
+              ),
+        );
+        final immich = _FakeFeedImmichService(
+          onPhotoSummaries: (ids) async => const ImmichPhotoSummariesResponse(
+            configured: true,
+            enabled: true,
+            summaries: <String, ImmichActivityPhotoSummary>{
+              'photo-act-1': ImmichActivityPhotoSummary(
+                count: 4,
+                thumbnails: <String>[
+                  'https://example.test/immich/1.jpg',
+                  'https://example.test/immich/2.jpg',
+                  'https://example.test/immich/3.jpg',
+                ],
+              ),
+            },
+          ),
+        );
+
+        final controller = ActivityFeedController(
+          service: service,
+          immichService: immich,
+        );
+        addTearDown(controller.dispose);
+
+        await tester.pumpWidget(
+          TestMaterialApp(
+            child: FeedScreen(
+              controller: controller,
+              measurementSystem: MeasurementSystem.metric,
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        expect(immich.requestedBatches, <List<String>>[
+          <String>['photo-act-1'],
+        ]);
+        // 1 uploaded + 4 Immich = 5 total photos.
+        final badgeFinder = find.byKey(
+          const ValueKey<String>('feed-card-photo-badge-photo-act-1'),
+        );
+        expect(badgeFinder, findsOneWidget);
+        expect(
+          find.descendant(of: badgeFinder, matching: find.text('5')),
+          findsOneWidget,
+        );
+        // Merged strip renders up to 3 tiles with Immich corner pill and +2 overflow.
+        expect(
+          find.byKey(const ValueKey<String>('feed-card-photo-strip')),
+          findsOneWidget,
+        );
+        expect(find.text('Immich'), findsOneWidget);
+        expect(find.text('+2'), findsOneWidget);
+      },
+    );
 
     testWidgets('renders guest mode prompt with sign-in and local history', (
       tester,

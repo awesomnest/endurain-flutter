@@ -28,6 +28,7 @@ class _ScreenFakeAnalyticsService extends AnalyticsService {
   Completer<FitnessTrendData>? fitnessGate;
   Completer<List<SegmentEffortItem>>? effortsGate;
   int lastYearRequested = 2026;
+  int lastFitnessDaysRequested = 180;
 
   @override
   Future<List<AthleteSettingsRecord>> fetchAthleteSettings({
@@ -55,6 +56,7 @@ class _ScreenFakeAnalyticsService extends AnalyticsService {
     int days = 180,
     AnalyticsSportFilter sportCategory = AnalyticsSportFilter.all,
   }) async {
+    lastFitnessDaysRequested = days;
     if (fitnessGate != null) return fitnessGate!.future;
     if (nextError != null) throw nextError!;
     if (emptyMode) {
@@ -653,7 +655,10 @@ void main() {
         expect(find.text('#1'), findsOneWidget);
         expect(find.text('#2'), findsOneWidget);
         // Expand second segment (empty efforts)
-        await tester.tap(find.text('Park Sprint'));
+        final parkSprint = find.text('Park Sprint');
+        await tester.ensureVisible(parkSprint);
+        await tester.pumpAndSettle();
+        await tester.tap(parkSprint);
         await tester.pumpAndSettle();
         expect(
           find.text('No matched efforts yet. Tap Rematch to scan activities.'),
@@ -664,7 +669,9 @@ void main() {
         await tester.pumpAndSettle();
         expect(find.text('Matched 2 efforts'), findsOneWidget);
 
-        // 6. Rewind panel
+        // 6. Rewind panel (scroll back to top so section bar is mounted)
+        await tester.drag(find.byType(ListView).first, const Offset(0, 400));
+        await tester.pumpAndSettle();
         final rewindChip = find.byKey(
           const ValueKey<String>('analytics-section-rewind'),
         );
@@ -927,6 +934,136 @@ void main() {
         expect(
           find.text('No calendar streak data available for 2026.'),
           findsOneWidget,
+        );
+      },
+    );
+
+    testWidgets(
+      'supports All fitness window (days=0), interactive PMC scrubbing, info icons on all panels, and Zones & FTP shortcut',
+      (tester) async {
+        final service = _ScreenFakeAnalyticsService();
+        await tester.pumpWidget(
+          TestMaterialApp(
+            child: AnalyticsScreen(
+              createController: () =>
+                  AnalyticsController(service: service, initialYear: 2026),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        // Verify all 5 PMC window buttons including 30d, 1y, All.
+        expect(
+          find.byKey(const ValueKey<String>('pmc-window-30')),
+          findsOneWidget,
+        );
+        expect(
+          find.byKey(const ValueKey<String>('pmc-window-90')),
+          findsOneWidget,
+        );
+        expect(
+          find.byKey(const ValueKey<String>('pmc-window-180')),
+          findsOneWidget,
+        );
+        expect(
+          find.byKey(const ValueKey<String>('pmc-window-365')),
+          findsOneWidget,
+        );
+        expect(
+          find.byKey(const ValueKey<String>('pmc-window-0')),
+          findsOneWidget,
+        );
+
+        // Tap All -> passes days=0 to backend.
+        await tester.tap(find.byKey(const ValueKey<String>('pmc-window-0')));
+        await tester.pumpAndSettle();
+        expect(service.lastFitnessDaysRequested, 0);
+
+        // Tap center of PMC chart to scrub -> shows live scrub readout for middle point (2026-06-29, Fresh).
+        final chartArea = find.byKey(
+          const ValueKey<String>('pmc-chart-gesture-area'),
+        );
+        await tester.ensureVisible(chartArea);
+        await tester.pumpAndSettle();
+        await tester.tap(chartArea);
+        await tester.pumpAndSettle();
+
+        expect(
+          find.byKey(const ValueKey<String>('pmc-scrub-readout')),
+          findsOneWidget,
+        );
+        expect(find.text('2026-06-29'), findsOneWidget);
+        expect(find.text('Fitness 57.1'), findsOneWidget);
+        expect(find.text('Fatigue 52.0'), findsOneWidget);
+        expect(find.text('Form +5.1 (Fresh)'), findsOneWidget);
+
+        // Tapping same spot again clears scrub readout back to legend.
+        await tester.ensureVisible(chartArea);
+        await tester.pumpAndSettle();
+        await tester.tap(chartArea);
+        await tester.pumpAndSettle();
+        expect(
+          find.byKey(const ValueKey<String>('pmc-scrub-readout')),
+          findsNothing,
+        );
+
+        // Scroll back to top so KPI info icon, Zones & FTP button, and section bar are mounted.
+        await tester.drag(find.byType(ListView).first, const Offset(0, 500));
+        await tester.pumpAndSettle();
+
+        // Verify info (i) button on Fitness PMC opens dialog.
+        expect(
+          find.byTooltip('About Fitness, Fatigue & Form (PMC)'),
+          findsOneWidget,
+        );
+
+        // Verify quick Zones & FTP shortcut opens AthleteSettingsEditorScreen.
+        final zonesBtn = find.byKey(
+          const ValueKey<String>('analytics-athlete-zones-button'),
+        );
+        await tester.ensureVisible(zonesBtn);
+        await tester.pumpAndSettle();
+        await tester.tap(zonesBtn);
+        await tester.pumpAndSettle();
+        expect(find.text('Edit Athlete Settings'), findsOneWidget);
+        expect(find.text('Custom Training Zones'), findsOneWidget);
+        Navigator.of(tester.element(find.text('Edit Athlete Settings'))).pop();
+        await tester.pumpAndSettle();
+
+        // Verify info buttons across Progressions, Heatmap, Segments, Rewind.
+        await tester.drag(find.byType(ListView).first, const Offset(0, 500));
+        await tester.pumpAndSettle();
+        await tester.tap(
+          find.byKey(const ValueKey<String>('analytics-section-progressions')),
+        );
+        await tester.pumpAndSettle();
+        expect(find.byTooltip('About Year Progressions'), findsOneWidget);
+        expect(
+          find.byTooltip('About Personal Records & Best Efforts'),
+          findsOneWidget,
+        );
+
+        await tester.tap(
+          find.byKey(const ValueKey<String>('analytics-section-heatmap')),
+        );
+        await tester.pumpAndSettle();
+        expect(find.byTooltip('About Activity Heatmap'), findsOneWidget);
+
+        await tester.tap(
+          find.byKey(const ValueKey<String>('analytics-section-segments')),
+        );
+        await tester.pumpAndSettle();
+        expect(find.byTooltip('About Private Segments'), findsOneWidget);
+
+        final rewindTab = find.byKey(
+          const ValueKey<String>('analytics-section-rewind'),
+        );
+        await tester.ensureVisible(rewindTab);
+        await tester.tap(rewindTab);
+        await tester.pumpAndSettle();
+        expect(
+          find.byTooltip('About Eddington Number & Rewind'),
+          findsAtLeastNWidgets(1),
         );
       },
     );

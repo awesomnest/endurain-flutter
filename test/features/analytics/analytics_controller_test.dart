@@ -587,6 +587,9 @@ class _AthleteSettingsFakeAnalyticsService extends _FakeAnalyticsService {
     int? ftpWatts,
     int? runningThresholdPaceSecKm,
     double? weightKg,
+    List<ZoneBoundModel>? hrZones,
+    List<ZoneBoundModel>? powerZones,
+    List<ZoneBoundModel>? paceZones,
   }) async {
     if (nextMutationError != null) throw nextMutationError!;
     return AthleteSettingsRecord(
@@ -598,6 +601,9 @@ class _AthleteSettingsFakeAnalyticsService extends _FakeAnalyticsService {
       ftpWatts: ftpWatts,
       runningThresholdPaceSecKm: runningThresholdPaceSecKm,
       weightKg: weightKg,
+      hrZones: hrZones,
+      powerZones: powerZones,
+      paceZones: paceZones,
       version: 1,
     );
   }
@@ -612,6 +618,9 @@ class _AthleteSettingsFakeAnalyticsService extends _FakeAnalyticsService {
     int? ftpWatts,
     int? runningThresholdPaceSecKm,
     double? weightKg,
+    List<ZoneBoundModel>? hrZones,
+    List<ZoneBoundModel>? powerZones,
+    List<ZoneBoundModel>? paceZones,
     required int version,
   }) async {
     if (nextMutationError != null) throw nextMutationError!;
@@ -624,6 +633,9 @@ class _AthleteSettingsFakeAnalyticsService extends _FakeAnalyticsService {
       ftpWatts: ftpWatts,
       runningThresholdPaceSecKm: runningThresholdPaceSecKm,
       weightKg: weightKg,
+      hrZones: hrZones,
+      powerZones: powerZones,
+      paceZones: paceZones,
       version: version + 1,
     );
   }

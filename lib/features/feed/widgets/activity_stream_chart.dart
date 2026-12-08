@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:endurain/core/constants/ui_constants.dart';
 import 'package:endurain/core/models/measurement_system.dart';
 import 'package:endurain/core/theme/app_theme_tokens.dart';
@@ -66,22 +68,40 @@ class _ActivityStreamChartState extends State<ActivityStreamChart> {
     final brand = BrandColors.of(context);
     final system = widget.measurementSystem ?? feedMeasurementSystemOf(context);
 
+    final distanceAvailable = _hasDistanceDomain();
+    final effectiveXMode =
+        widget.xAxisMode == StreamXAxisMode.distance && distanceAvailable
+        ? StreamXAxisMode.distance
+        : StreamXAxisMode.time;
+
     final builtSeries = <ChartSeriesData>[];
     final statsByMetric = <ActivityStreamMetric, StreamMetricStats>{};
     for (final metric in activeMetrics) {
       final raw = widget.streams.samplesFor(metric);
-      final samples = _downsample(raw, maxPoints: 240);
       final stats = _computeStats(metric, raw);
       if (stats == null) {
         continue;
       }
+      final rawXValues = effectiveXMode == StreamXAxisMode.distance
+          ? computeCumulativeDistances(
+              mapPoints: widget.streams.mapPoints,
+              speedSamples: widget.streams.speed,
+              sampleCount: raw.length,
+              totalDistanceMeters: widget.totalDistanceMeters,
+            )
+          : _computeTimeXValues(raw);
+      final effectiveRawX = rawXValues.length == raw.length
+          ? rawXValues
+          : _computeTimeXValues(raw);
+      final downsampled = _downsamplePairs(raw, effectiveRawX, maxPoints: 240);
       statsByMetric[metric] = stats;
       final filled =
           metric == ActivityStreamMetric.elevation || activeMetrics.length == 1;
       builtSeries.add(
         ChartSeriesData(
           metric: metric,
-          samples: samples,
+          samples: downsampled.samples,
+          xValues: downsampled.xValues,
           color: streamMetricColor(metric, brand),
           minVal: stats.min,
           maxVal: stats.max,
@@ -96,23 +116,26 @@ class _ActivityStreamChartState extends State<ActivityStreamChart> {
       return const SizedBox.shrink();
     }
 
-    final primarySamples = builtSeries.first.samples;
-    final distances = computeCumulativeDistances(
-      mapPoints: widget.streams.mapPoints,
-      speedSamples: widget.streams.speed,
-      sampleCount: primarySamples.length,
-      totalDistanceMeters: widget.totalDistanceMeters,
-    );
-    final effectiveXMode =
-        widget.xAxisMode == StreamXAxisMode.distance && distances.isNotEmpty
-        ? StreamXAxisMode.distance
-        : StreamXAxisMode.time;
+    final primary = builtSeries.first;
+    final hasTimestamps = primary.samples.any((s) => s.elapsedSeconds != null);
+    var xMin = primary.xValues.first;
+    var xMax = primary.xValues.last;
+    for (final item in builtSeries.skip(1)) {
+      if (item.xValues.isEmpty) continue;
+      xMin = math.min(xMin, item.xValues.first);
+      xMax = math.max(xMax, item.xValues.last);
+    }
+
     final xTicks = _buildXTickLabels(
       mode: effectiveXMode,
-      samples: primarySamples,
-      distances: distances,
+      xMin: xMin,
+      xMax: xMax,
+      hasTimestamps: hasTimestamps,
       system: system,
     );
+    final scrubTargetX = _scrubFraction == null
+        ? null
+        : xMin + _scrubFraction!.clamp(0.0, 1.0) * (xMax - xMin);
 
     return Container(
       padding: const EdgeInsets.all(UIConstants.paddingStandard),
@@ -150,7 +173,7 @@ class _ActivityStreamChartState extends State<ActivityStreamChart> {
               const SizedBox(width: 8),
               StreamXAxisModeToggle(
                 mode: widget.xAxisMode,
-                distanceAvailable: distances.isNotEmpty,
+                distanceAvailable: distanceAvailable,
                 onChanged: widget.onXAxisModeChanged,
               ),
             ],
@@ -173,17 +196,17 @@ class _ActivityStreamChartState extends State<ActivityStreamChart> {
             ),
           ),
           const SizedBox(height: UIConstants.paddingMedium),
-          if (_scrubFraction != null)
+          if (scrubTargetX != null)
             StreamMultiScrubReadout(
               xLabel: _formatScrubX(
-                fraction: _scrubFraction!,
+                targetX: scrubTargetX,
                 mode: effectiveXMode,
-                samples: primarySamples,
-                distances: distances,
+                primary: primary,
+                hasTimestamps: hasTimestamps,
                 system: system,
               ),
               series: builtSeries,
-              fraction: _scrubFraction!,
+              targetX: scrubTargetX,
               system: system,
             )
           else
@@ -206,7 +229,7 @@ class _ActivityStreamChartState extends State<ActivityStreamChart> {
               );
 
               void updateScrub(double dx) {
-                if (primarySamples.length < 2 || width <= 0) {
+                if (primary.samples.length < 2 || width <= 0) {
                   return;
                 }
                 final fraction = ((dx - leftAxis) / plotWidth).clamp(0.0, 1.0);
@@ -233,6 +256,8 @@ class _ActivityStreamChartState extends State<ActivityStreamChart> {
                   child: CustomPaint(
                     painter: ActivityStreamAreaPainter(
                       series: builtSeries,
+                      xMin: xMin,
+                      xMax: xMax,
                       gridColor: brand.hairline,
                       axisTextColor: theme.colorScheme.onSurfaceVariant,
                       xTickLabels: xTicks,
@@ -256,35 +281,51 @@ class _ActivityStreamChartState extends State<ActivityStreamChart> {
     );
   }
 
+  bool _hasDistanceDomain() {
+    if (widget.streams.mapPoints.length >= 2) return true;
+    if (widget.streams.speed.length >= 2) return true;
+    final total = widget.totalDistanceMeters;
+    return total != null && total.isFinite && total > 0;
+  }
+
+  static List<double> _computeTimeXValues(List<StreamSample> samples) {
+    if (samples.isEmpty) {
+      return const <double>[];
+    }
+    final hasElapsed = samples.any((s) => s.elapsedSeconds != null);
+    if (!hasElapsed) {
+      return <double>[for (var i = 0; i < samples.length; i++) i.toDouble()];
+    }
+    final result = <double>[];
+    var last = 0.0;
+    for (var i = 0; i < samples.length; i++) {
+      final elapsed = samples[i].elapsedSeconds;
+      final value = elapsed != null && elapsed.isFinite
+          ? math.max(last, elapsed)
+          : (i == 0 ? 0.0 : last + 1.0);
+      last = value;
+      result.add(value);
+    }
+    return result;
+  }
+
   static List<String> _buildXTickLabels({
     required StreamXAxisMode mode,
-    required List<StreamSample> samples,
-    required List<double> distances,
+    required double xMin,
+    required double xMax,
+    required bool hasTimestamps,
     required MeasurementSystem system,
   }) {
-    if (samples.isEmpty) {
-      return const <String>[];
-    }
+    final xRange = xMax - xMin;
     final labels = <String>[];
     for (var i = 0; i <= 4; i++) {
-      final frac = i / 4.0;
-      if (mode == StreamXAxisMode.distance && distances.isNotEmpty) {
-        final idx = (frac * (distances.length - 1)).round().clamp(
-          0,
-          distances.length - 1,
-        );
-        labels.add(_formatDistanceTick(distances[idx], system, isLast: i == 4));
+      final tickX = xMin + (i / 4.0) * xRange;
+      if (mode == StreamXAxisMode.distance) {
+        labels.add(_formatDistanceTick(tickX, system, isLast: i == 4));
+      } else if (hasTimestamps) {
+        labels.add(formatFeedDuration(tickX));
       } else {
-        final idx = (frac * (samples.length - 1)).round().clamp(
-          0,
-          samples.length - 1,
-        );
-        final elapsed = samples[idx].elapsedSeconds;
-        labels.add(
-          elapsed != null
-              ? formatFeedDuration(elapsed)
-              : '#${samples[idx].index + 1}',
-        );
+        labels.add('#${tickX.round() + 1}');
       }
     }
     return labels;
@@ -308,27 +349,20 @@ class _ActivityStreamChartState extends State<ActivityStreamChart> {
   }
 
   static String _formatScrubX({
-    required double fraction,
+    required double targetX,
     required StreamXAxisMode mode,
-    required List<StreamSample> samples,
-    required List<double> distances,
+    required ChartSeriesData primary,
+    required bool hasTimestamps,
     required MeasurementSystem system,
   }) {
-    if (mode == StreamXAxisMode.distance && distances.isNotEmpty) {
-      final idx = (fraction * (distances.length - 1)).round().clamp(
-        0,
-        distances.length - 1,
-      );
-      return formatFeedDistance(distances[idx], system);
+    if (mode == StreamXAxisMode.distance) {
+      return formatFeedDistance(targetX, system);
     }
-    final idx = (fraction * (samples.length - 1)).round().clamp(
-      0,
-      samples.length - 1,
-    );
-    final elapsed = samples[idx].elapsedSeconds;
-    return elapsed != null
-        ? formatFeedDuration(elapsed)
-        : '#${samples[idx].index + 1}';
+    if (hasTimestamps) {
+      return formatFeedDuration(targetX);
+    }
+    final idx = primary.nearestIndexForX(targetX);
+    return '#${primary.samples[idx].index + 1}';
   }
 
   static StreamMetricStats? _computeStats(
@@ -354,16 +388,22 @@ class _ActivityStreamChartState extends State<ActivityStreamChart> {
     return StreamMetricStats(min: min, avg: sum / values.length, max: max);
   }
 
-  static List<StreamSample> _downsample(
-    List<StreamSample> samples, {
+  static ({List<StreamSample> samples, List<double> xValues}) _downsamplePairs(
+    List<StreamSample> samples,
+    List<double> xValues, {
     required int maxPoints,
   }) {
     if (samples.length <= maxPoints) {
-      return samples;
+      return (samples: samples, xValues: xValues);
     }
     final step = (samples.length - 1) / (maxPoints - 1);
-    return <StreamSample>[
-      for (var i = 0; i < maxPoints; i++) samples[(i * step).round()],
-    ];
+    final sampled = <StreamSample>[];
+    final sampledX = <double>[];
+    for (var i = 0; i < maxPoints; i++) {
+      final idx = (i * step).round();
+      sampled.add(samples[idx]);
+      sampledX.add(xValues[idx]);
+    }
+    return (samples: sampled, xValues: sampledX);
   }
 }

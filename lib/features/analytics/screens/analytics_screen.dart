@@ -10,6 +10,8 @@ import 'package:endurain/core/utils/error_localizations.dart';
 import 'package:endurain/core/utils/platform_utils.dart';
 import 'package:endurain/features/analytics/controllers/analytics_controller.dart';
 import 'package:endurain/features/analytics/models/analytics_models.dart';
+import 'package:endurain/features/analytics/screens/athlete_settings_editor_screen.dart';
+import 'package:endurain/features/analytics/widgets/analytics_chrome_widgets.dart';
 import 'package:endurain/features/analytics/widgets/analytics_formatters.dart';
 import 'package:endurain/features/analytics/widgets/athlete_settings_card.dart';
 import 'package:endurain/features/analytics/widgets/heatmap_panel_widget.dart';
@@ -61,15 +63,27 @@ class _AnalyticsScreenState extends State<AnalyticsScreen>
     with OwnedControllers {
   late final AnalyticsController _controller;
 
-  static const Map<AnalyticsSection, String> _sectionLabels =
-      <AnalyticsSection, String>{
-        AnalyticsSection.fitness: 'Fitness',
-        AnalyticsSection.zones: 'Zones',
-        AnalyticsSection.progressions: 'Progressions',
-        AnalyticsSection.heatmap: 'Heatmap',
-        AnalyticsSection.segments: 'Segments',
-        AnalyticsSection.rewind: 'Rewind',
-      };
+  static const Map<AnalyticsSection, ({String label, IconData icon})>
+  _sectionMeta = <AnalyticsSection, ({String label, IconData icon})>{
+    AnalyticsSection.fitness: (
+      label: 'Fitness',
+      icon: Icons.show_chart_rounded,
+    ),
+    AnalyticsSection.zones: (
+      label: 'Zones',
+      icon: Icons.stacked_bar_chart_rounded,
+    ),
+    AnalyticsSection.progressions: (
+      label: 'Progressions',
+      icon: Icons.trending_up_rounded,
+    ),
+    AnalyticsSection.heatmap: (label: 'Heatmap', icon: Icons.map_outlined),
+    AnalyticsSection.segments: (label: 'Segments', icon: Icons.flag_outlined),
+    AnalyticsSection.rewind: (
+      label: 'Rewind',
+      icon: Icons.auto_awesome_outlined,
+    ),
+  };
 
   @override
   void initState() {
@@ -79,6 +93,49 @@ class _AnalyticsScreenState extends State<AnalyticsScreen>
       () => widget.createController!(),
     );
     unawaited(_controller.refresh());
+  }
+
+  Future<void> _openQuickZonesEditor() async {
+    final existing = _controller.athleteSettings.isNotEmpty
+        ? _controller.athleteSettings.first
+        : null;
+    await Navigator.of(context).push<bool>(
+      MaterialPageRoute<bool>(
+        builder: (_) => AthleteSettingsEditorScreen(
+          existing: existing,
+          onSave: (draft) async {
+            if (existing == null) {
+              return _controller.createAthleteSettings(
+                effectiveFrom: draft.effectiveFrom,
+                maxHr: draft.maxHr,
+                restingHr: draft.restingHr,
+                lthr: draft.lthr,
+                ftpWatts: draft.ftpWatts,
+                runningThresholdPaceSecKm: draft.runningThresholdPaceSecKm,
+                weightKg: draft.weightKg,
+                hrZones: draft.hrZones,
+                powerZones: draft.powerZones,
+                paceZones: draft.paceZones,
+              );
+            }
+            return _controller.updateAthleteSettings(
+              existing.id,
+              effectiveFrom: draft.effectiveFrom,
+              maxHr: draft.maxHr,
+              restingHr: draft.restingHr,
+              lthr: draft.lthr,
+              ftpWatts: draft.ftpWatts,
+              runningThresholdPaceSecKm: draft.runningThresholdPaceSecKm,
+              weightKg: draft.weightKg,
+              hrZones: draft.hrZones,
+              powerZones: draft.powerZones,
+              paceZones: draft.paceZones,
+              version: existing.version,
+            );
+          },
+        ),
+      ),
+    );
   }
 
   @override
@@ -103,13 +160,17 @@ class _AnalyticsScreenState extends State<AnalyticsScreen>
       _buildToolbarRow(context),
       if (_controller.statusMessage != null) ...[
         const SizedBox(height: UIConstants.paddingCompact),
-        _StatusBanner(message: _controller.statusMessage!, color: brand.brand),
+        AnalyticsStatusBanner(
+          message: _controller.statusMessage!,
+          color: brand.brand,
+        ),
       ],
       if (_controller.error != null) ...[
         const SizedBox(height: UIConstants.paddingCompact),
-        _ErrorBanner(
+        AnalyticsErrorBanner(
           message: _formatError(context, _controller.error!),
           color: brand.hr,
+          retryKey: const ValueKey<String>('analytics-retry-button'),
           onRetry: () => unawaited(_controller.refresh()),
         ),
       ],
@@ -145,12 +206,13 @@ class _AnalyticsScreenState extends State<AnalyticsScreen>
       scrollDirection: Axis.horizontal,
       child: Row(
         children: [
-          for (final entry in _sectionLabels.entries) ...[
+          for (final entry in _sectionMeta.entries) ...[
             Padding(
               padding: const EdgeInsets.only(right: UIConstants.paddingCompact),
-              child: _PillChip(
+              child: AnalyticsPillChip(
                 key: ValueKey<String>('analytics-section-${entry.key.name}'),
-                label: entry.value,
+                label: entry.value.label,
+                icon: entry.value.icon,
                 selected: _controller.selectedSection == entry.key,
                 accentColor: brand.brand,
                 onTap: () => unawaited(_controller.selectSection(entry.key)),
@@ -170,7 +232,7 @@ class _AnalyticsScreenState extends State<AnalyticsScreen>
           for (final filter in AnalyticsSportFilter.values) ...[
             Padding(
               padding: const EdgeInsets.only(right: UIConstants.paddingCompact),
-              child: _PillChip(
+              child: AnalyticsPillChip(
                 key: ValueKey<String>('analytics-sport-${filter.apiValue}'),
                 label: formatSportLabel(filter.apiValue),
                 selected: _controller.sportFilter == filter,
@@ -185,38 +247,64 @@ class _AnalyticsScreenState extends State<AnalyticsScreen>
   }
 
   Widget _buildToolbarRow(BuildContext context) {
-    return Row(
+    return Wrap(
+      spacing: UIConstants.paddingCompact,
+      runSpacing: UIConstants.paddingCompact,
+      crossAxisAlignment: WrapCrossAlignment.center,
+      alignment: WrapAlignment.spaceBetween,
       children: [
-        Expanded(
-          child: Text(
-            _sectionLabels[_controller.selectedSection] ?? 'Analytics',
-            style: TextStyle(
-              fontSize: AppThemeTokens.fontSizeSection,
-              fontWeight: FontWeight.w700,
-              color: analyticsTextColor(context),
+        Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Text(
+              _sectionMeta[_controller.selectedSection]?.label ?? 'Analytics',
+              style: TextStyle(
+                fontSize: AppThemeTokens.fontSizeSection,
+                fontWeight: FontWeight.w700,
+                color: analyticsTextColor(context),
+              ),
             ),
-          ),
+            if (_controller.isLoading && _hasCurrentSectionData()) ...[
+              const SizedBox(width: UIConstants.paddingCompact),
+              const SizedBox(
+                width: 16,
+                height: 16,
+                child: AdaptiveLoadingIndicator(),
+              ),
+            ],
+          ],
         ),
-        if (_controller.isLoading && _hasCurrentSectionData()) ...[
-          const SizedBox(
-            width: 18,
-            height: 18,
-            child: AdaptiveLoadingIndicator(),
-          ),
-          const SizedBox(width: UIConstants.paddingCompact),
-        ],
-        AdaptiveButton(
-          key: const ValueKey<String>('analytics-recompute-button'),
-          label: _controller.isRecomputing ? 'Recomputing...' : 'Recompute',
-          variant: AdaptiveButtonVariant.secondary,
-          icon: const AdaptiveIcon(
-            materialIcon: Icons.sync,
-            cupertinoIcon: CupertinoIcons.arrow_2_circlepath,
-            size: 18,
-          ),
-          onPressed: _controller.isRecomputing
-              ? null
-              : () => unawaited(_controller.recompute()),
+        Wrap(
+          spacing: UIConstants.paddingCompact,
+          runSpacing: UIConstants.paddingSmall,
+          children: [
+            AdaptiveButton(
+              key: const ValueKey<String>('analytics-athlete-zones-button'),
+              label: 'Zones & FTP',
+              variant: AdaptiveButtonVariant.secondary,
+              icon: const AdaptiveIcon(
+                materialIcon: Icons.tune_rounded,
+                cupertinoIcon: CupertinoIcons.slider_horizontal_3,
+                size: 16,
+              ),
+              onPressed: _controller.isSavingAthleteSettings
+                  ? null
+                  : () => unawaited(_openQuickZonesEditor()),
+            ),
+            AdaptiveButton(
+              key: const ValueKey<String>('analytics-recompute-button'),
+              label: _controller.isRecomputing ? 'Recomputing...' : 'Recompute',
+              variant: AdaptiveButtonVariant.secondary,
+              icon: const AdaptiveIcon(
+                materialIcon: Icons.sync,
+                cupertinoIcon: CupertinoIcons.arrow_2_circlepath,
+                size: 16,
+              ),
+              onPressed: _controller.isRecomputing
+                  ? null
+                  : () => unawaited(_controller.recompute()),
+            ),
+          ],
         ),
       ],
     );
@@ -312,143 +400,5 @@ class _AnalyticsScreenState extends State<AnalyticsScreen>
       return localizedErrorMessage(error, l10n);
     }
     return error.toString();
-  }
-}
-
-class _PillChip extends StatelessWidget {
-  const _PillChip({
-    super.key,
-    required this.label,
-    required this.selected,
-    required this.accentColor,
-    required this.onTap,
-  });
-
-  final String label;
-  final bool selected;
-  final Color accentColor;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    final brand = BrandColors.of(context);
-    final backgroundColor = selected
-        ? accentColor.withValues(alpha: 0.16)
-        : analyticsCardColor(context);
-    final borderColor = selected ? accentColor : brand.hairline;
-    final foregroundColor = selected
-        ? accentColor
-        : analyticsTextColor(context);
-
-    return Semantics(
-      button: true,
-      selected: selected,
-      label: label,
-      child: GestureDetector(
-        onTap: onTap,
-        child: DecoratedBox(
-          decoration: BoxDecoration(
-            color: backgroundColor,
-            borderRadius: BorderRadius.circular(AppThemeTokens.radiusInput),
-            border: Border.all(
-              color: borderColor,
-              width: AppThemeTokens.hairlineWidth,
-            ),
-          ),
-          child: Padding(
-            padding: const EdgeInsets.symmetric(
-              horizontal: UIConstants.paddingMedium,
-              vertical: UIConstants.paddingCompact,
-            ),
-            child: Text(
-              label,
-              style: TextStyle(
-                fontSize: AppThemeTokens.fontSizeCaption,
-                fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
-                color: foregroundColor,
-              ),
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-class _StatusBanner extends StatelessWidget {
-  const _StatusBanner({required this.message, required this.color});
-
-  final String message;
-  final Color color;
-
-  @override
-  Widget build(BuildContext context) {
-    return DecoratedBox(
-      decoration: BoxDecoration(
-        color: color.withValues(alpha: 0.12),
-        borderRadius: BorderRadius.circular(AppThemeTokens.radiusInput),
-        border: Border.all(color: color.withValues(alpha: 0.4)),
-      ),
-      child: Padding(
-        padding: const EdgeInsets.all(UIConstants.paddingMedium),
-        child: Text(
-          message,
-          style: TextStyle(
-            fontSize: AppThemeTokens.fontSizeCaption,
-            fontWeight: FontWeight.w600,
-            color: color,
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-class _ErrorBanner extends StatelessWidget {
-  const _ErrorBanner({
-    required this.message,
-    required this.color,
-    required this.onRetry,
-  });
-
-  final String message;
-  final Color color;
-  final VoidCallback onRetry;
-
-  @override
-  Widget build(BuildContext context) {
-    return DecoratedBox(
-      decoration: BoxDecoration(
-        color: color.withValues(alpha: 0.12),
-        borderRadius: BorderRadius.circular(AppThemeTokens.radiusInput),
-        border: Border.all(color: color.withValues(alpha: 0.4)),
-      ),
-      child: Padding(
-        padding: const EdgeInsets.symmetric(
-          horizontal: UIConstants.paddingMedium,
-          vertical: UIConstants.paddingCompact,
-        ),
-        child: Row(
-          children: [
-            Expanded(
-              child: Text(
-                message,
-                style: TextStyle(
-                  fontSize: AppThemeTokens.fontSizeCaption,
-                  fontWeight: FontWeight.w600,
-                  color: color,
-                ),
-              ),
-            ),
-            AdaptiveButton(
-              key: const ValueKey<String>('analytics-retry-button'),
-              label: 'Retry',
-              variant: AdaptiveButtonVariant.secondary,
-              onPressed: onRetry,
-            ),
-          ],
-        ),
-      ),
-    );
   }
 }

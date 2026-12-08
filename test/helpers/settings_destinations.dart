@@ -8,6 +8,7 @@ import 'package:flutter/widgets.dart';
 SettingsDestinations placeholderSettingsDestinations({
   WidgetBuilder? serverSettings,
   WidgetBuilder? appearance,
+  WidgetBuilder? athleteZones,
   WidgetBuilder? language,
   WidgetBuilder? units,
   WidgetBuilder? tileServer,
@@ -25,6 +26,7 @@ SettingsDestinations placeholderSettingsDestinations({
   return SettingsDestinations(
     serverSettings: serverSettings ?? placeholder,
     appearance: appearance ?? placeholder,
+    athleteZones: athleteZones,
     language: language ?? placeholder,
     units: units ?? placeholder,
     tileServer: tileServer ?? placeholder,

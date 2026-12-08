@@ -57,6 +57,7 @@ class FeedModule {
   }) {
     return ActivityFeedController(
       service: service,
+      immichService: immichService,
       connectionChanges: _connectionChanges,
       initialScope: initialScope,
       pageSize: pageSize,

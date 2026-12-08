@@ -5,10 +5,22 @@ import 'package:endurain/core/utils/platform_utils.dart';
 import 'package:material_ui/material_ui.dart';
 
 /// Topics explained by [TrainingMetricInfoButton].
-enum TrainingMetricInfoTopic { paceZones, hrZones, powerZones, trainingLoad }
+enum TrainingMetricInfoTopic {
+  paceZones,
+  hrZones,
+  powerZones,
+  trainingLoad,
+  fitnessPmc,
+  progressions,
+  bestEfforts,
+  heatmap,
+  segments,
+  eddingtonRewind,
+}
 
 /// Compact info (`i`) icon button that opens an adaptive explanation dialog
-/// for Pace Zones, Heart Rate Zones, Power Zones, or Elevate Training Load.
+/// for training zones, Elevate training load, PMC, progressions, PRs, heatmap,
+/// private segments, and Eddington/Rewind metrics.
 class TrainingMetricInfoButton extends StatelessWidget {
   const TrainingMetricInfoButton({
     super.key,
@@ -128,7 +140,7 @@ class TrainingMetricInfoButton extends StatelessWidget {
         ],
         tip:
             'You can set or update your Running Threshold Pace in '
-            'Analytics → Fitness → Athlete Settings.',
+            'Analytics → Zones & FTP (Athlete Settings).',
       ),
       TrainingMetricInfoTopic.hrZones => const _TopicContent(
         title: 'Heart Rate Zones',
@@ -144,8 +156,8 @@ class TrainingMetricInfoButton extends StatelessWidget {
           'Z5 Peak / VO2 Max: Maximum aerobic and anaerobic efforts.',
         ],
         tip:
-            'Configure your Max HR and Resting HR in '
-            'Analytics → Fitness → Athlete Settings for accurate zone splits.',
+            'Configure your Max HR, Resting HR, or custom HR zones in '
+            'Analytics → Zones & FTP (Athlete Settings).',
       ),
       TrainingMetricInfoTopic.powerZones => const _TopicContent(
         title: 'Power Zones',
@@ -159,8 +171,8 @@ class TrainingMetricInfoButton extends StatelessWidget {
           'Z6 Anaerobic & Z7 Neuromuscular: Short maximal sprints.',
         ],
         tip:
-            'Set your FTP in Analytics → Fitness → Athlete Settings so '
-            'power zones and Stress Score (PSS) match your current fitness.',
+            'Set your FTP or custom power zones in Analytics → Zones & FTP '
+            '(Athlete Settings) so Stress Score (PSS) matches your fitness.',
       ),
       TrainingMetricInfoTopic.trainingLoad => const _TopicContent(
         title: 'Elevate Training Load',
@@ -172,6 +184,78 @@ class TrainingMetricInfoButton extends StatelessWidget {
           'Intensity Factor (IF): Ratio of session effort to your threshold (1.00 equals an all-out threshold effort).',
           'Fitness (CTL): Long-term rolling training load average (~42 days).',
           'Fatigue (ATL): Short-term rolling load (~7 days) and Form (TSB = CTL − ATL).',
+        ],
+      ),
+      TrainingMetricInfoTopic.fitnessPmc => const _TopicContent(
+        title: 'Fitness, Fatigue & Form (PMC)',
+        summary:
+            'The Performance Management Chart tracks how daily training stress '
+            'builds long-term fitness and short-term fatigue over time.',
+        bullets: <String>[
+          'Fitness (CTL): 42-day exponentially weighted rolling average of daily stress.',
+          'Fatigue (ATL): 7-day rolling average reflecting recent acute load.',
+          'Form (TSB = CTL − ATL): Positive values indicate freshness; negative values indicate accumulated fatigue.',
+          'Form Zones: Transition (> +25), Fresh (+5 to +25), Neutral (−10 to +5), Optimal (−30 to −10), Overload (< −30).',
+        ],
+        tip:
+            'Touch or drag anywhere on the chart to inspect exact daily CTL, '
+            'ATL, TSB, and Form Zone values.',
+      ),
+      TrainingMetricInfoTopic.progressions => const _TopicContent(
+        title: 'Year Progressions',
+        summary:
+            'Year Progressions overlay cumulative totals from January 1 to '
+            'December 31 so you can compare your current year against previous '
+            'seasons on the exact same calendar day.',
+        bullets: <String>[
+          'Steeper slopes show higher weekly training volume or intensity.',
+          'Switch between Distance, Time, Climb, Activity Count, and Stress (TSS).',
+          'Filter by sport category above to isolate running, cycling, or swimming trends.',
+        ],
+      ),
+      TrainingMetricInfoTopic.bestEfforts => const _TopicContent(
+        title: 'Personal Records & Best Efforts',
+        summary:
+            'Best Efforts automatically scan every recorded activity to find '
+            'your all-time fastest standard distances and highest peak power '
+            'durations.',
+        bullets: <String>[
+          'Running PRs track standard distances such as 1K, 5K, 10K, Half Marathon, and Marathon.',
+          'Cycling PRs track peak average power windows (5s, 1m, 5m, 20m, 60m).',
+          'Run Recompute in the toolbar after uploading historical files to refresh records.',
+        ],
+      ),
+      TrainingMetricInfoTopic.heatmap => const _TopicContent(
+        title: 'Activity Heatmap',
+        summary:
+            'The Activity Heatmap overlays simplified GPS routes from all your '
+            'recorded workouts on a single interactive map.',
+        bullets: <String>[
+          'Roads and trails you frequent accumulate overlapping tracks and glow brighter.',
+          'Routes are color-coded by sport (Ride, Run, Swim, Walk, Other).',
+          'Use the sport filter chips above to focus on a single discipline.',
+        ],
+      ),
+      TrainingMetricInfoTopic.segments => const _TopicContent(
+        title: 'Private Segments',
+        summary:
+            'Private Segments let you benchmark your own climbs, sprints, and '
+            'time-trial stretches locally without sharing routes publicly.',
+        bullets: <String>[
+          'Every matching pass is automatically timed and ranked from fastest to slowest.',
+          'Expand any segment card to inspect elapsed time, moving time, HR, power, and speed.',
+          'Tap Rematch to scan older activities whenever you upload new history.',
+        ],
+      ),
+      TrainingMetricInfoTopic.eddingtonRewind => const _TopicContent(
+        title: 'Eddington Number & Rewind',
+        summary:
+            'Rewind summarizes your yearly volume, highlights, streaks, and '
+            'Eddington Number milestones.',
+        bullets: <String>[
+          'Eddington Number (E): The largest integer E where you completed at least E km in a single day on at least E separate days.',
+          'Next Milestone (E+1): Shows how many more days of ≥ (E+1) km you need to advance your Eddington number.',
+          'Streaks & Highlights: Track consecutive active days alongside your longest ride/run, biggest climb, and hardest effort.',
         ],
       ),
     };

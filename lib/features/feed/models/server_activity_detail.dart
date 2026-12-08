@@ -388,6 +388,11 @@ List<double> computeCumulativeDistances({
     return const <double>[0.0];
   }
 
+  final hasTotalDistance =
+      totalDistanceMeters != null &&
+      totalDistanceMeters.isFinite &&
+      totalDistanceMeters > 0;
+
   if (mapPoints.length >= 2) {
     final cumulative = <double>[0.0];
     var total = 0.0;
@@ -396,7 +401,10 @@ List<double> computeCumulativeDistances({
       cumulative.add(total);
     }
     if (total > 0) {
-      return _resampleSeries(cumulative, sampleCount);
+      final scaled = hasTotalDistance
+          ? _scaleSeries(cumulative, totalDistanceMeters / total)
+          : cumulative;
+      return _resampleSeries(scaled, sampleCount);
     }
   }
 
@@ -417,13 +425,14 @@ List<double> computeCumulativeDistances({
       cumulative.add(total);
     }
     if (total > 0) {
-      return _resampleSeries(cumulative, sampleCount);
+      final scaled = hasTotalDistance
+          ? _scaleSeries(cumulative, totalDistanceMeters / total)
+          : cumulative;
+      return _resampleSeries(scaled, sampleCount);
     }
   }
 
-  if (totalDistanceMeters != null &&
-      totalDistanceMeters.isFinite &&
-      totalDistanceMeters > 0) {
+  if (hasTotalDistance) {
     return List<double>.unmodifiable(<double>[
       for (var i = 0; i < sampleCount; i++)
         totalDistanceMeters * i / (sampleCount - 1),
@@ -431,6 +440,10 @@ List<double> computeCumulativeDistances({
   }
 
   return const <double>[];
+}
+
+List<double> _scaleSeries(List<double> values, double factor) {
+  return <double>[for (final v in values) v * factor];
 }
 
 double _haversineMeters(LatLng a, LatLng b) {

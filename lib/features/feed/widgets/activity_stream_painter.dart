@@ -9,22 +9,57 @@ class ChartSeriesData {
   const ChartSeriesData({
     required this.metric,
     required this.samples,
+    required this.xValues,
     required this.color,
     required this.minVal,
     required this.maxVal,
     required this.invertY,
     required this.filledArea,
     required this.formatAxisTick,
-  });
+  }) : assert(
+         samples.length == xValues.length,
+         'xValues must match samples length.',
+       );
 
   final ActivityStreamMetric metric;
   final List<StreamSample> samples;
+
+  /// Horizontal domain coordinates matching [samples] 1:1 (elapsed seconds in
+  /// Time mode, cumulative distance in meters in Distance mode).
+  final List<double> xValues;
   final Color color;
   final double minVal;
   final double maxVal;
   final bool invertY;
   final bool filledArea;
   final String Function(double value) formatAxisTick;
+
+  /// Binary-searches monotonic [xValues] for the index nearest [targetX].
+  int nearestIndexForX(double targetX) {
+    final count = xValues.length;
+    if (count <= 1) {
+      return 0;
+    }
+    if (targetX <= xValues.first) {
+      return 0;
+    }
+    if (targetX >= xValues.last) {
+      return count - 1;
+    }
+    var low = 0;
+    var high = count - 1;
+    while (low + 1 < high) {
+      final mid = (low + high) >> 1;
+      if (xValues[mid] < targetX) {
+        low = mid;
+      } else {
+        high = mid;
+      }
+    }
+    final distLow = (targetX - xValues[low]).abs();
+    final distHigh = (xValues[high] - targetX).abs();
+    return distLow <= distHigh ? low : high;
+  }
 }
 
 /// CustomPainter rendering up to 3 overlaid telemetry series with X/Y axis
@@ -33,6 +68,8 @@ class ChartSeriesData {
 class ActivityStreamAreaPainter extends CustomPainter {
   const ActivityStreamAreaPainter({
     required this.series,
+    required this.xMin,
+    required this.xMax,
     required this.gridColor,
     required this.axisTextColor,
     required this.xTickLabels,
@@ -47,6 +84,8 @@ class ActivityStreamAreaPainter extends CustomPainter {
       seriesCount >= 2 ? 46.0 : 12.0;
 
   final List<ChartSeriesData> series;
+  final double xMin;
+  final double xMax;
   final Color gridColor;
   final Color axisTextColor;
   final List<String> xTickLabels;
@@ -197,7 +236,7 @@ class ActivityStreamAreaPainter extends CustomPainter {
     final linePath = Path();
     final fillPath = Path();
     for (var i = 0; i < samples.length; i++) {
-      final pt = _pointForIndex(plotRect, item, i);
+      final pt = pointForIndex(plotRect, item, i);
       if (i == 0) {
         linePath.moveTo(pt.dx, pt.dy);
         if (item.filledArea) {
@@ -214,7 +253,7 @@ class ActivityStreamAreaPainter extends CustomPainter {
     }
 
     if (item.filledArea) {
-      final lastPt = _pointForIndex(plotRect, item, samples.length - 1);
+      final lastPt = pointForIndex(plotRect, item, samples.length - 1);
       fillPath
         ..lineTo(lastPt.dx, plotRect.bottom)
         ..close();
@@ -253,17 +292,13 @@ class ActivityStreamAreaPainter extends CustomPainter {
       cursorPaint,
     );
 
+    final targetX = xMin + fraction * (xMax - xMin);
     for (final item in series) {
       if (item.samples.isEmpty) {
         continue;
       }
-      final idx = item.samples.length == 1
-          ? 0
-          : (fraction * (item.samples.length - 1)).round().clamp(
-              0,
-              item.samples.length - 1,
-            );
-      final pt = Offset(x, _pointForIndex(plotRect, item, idx).dy);
+      final idx = item.nearestIndexForX(targetX);
+      final pt = pointForIndex(plotRect, item, idx);
       canvas.drawCircle(pt, 4.5, Paint()..color = item.color);
       canvas.drawCircle(
         pt,
@@ -276,11 +311,20 @@ class ActivityStreamAreaPainter extends CustomPainter {
     }
   }
 
-  Offset _pointForIndex(Rect plotRect, ChartSeriesData item, int index) {
-    final count = item.samples.length;
-    final x = count == 1
-        ? plotRect.center.dx
-        : plotRect.left + (index / (count - 1)) * plotRect.width;
+  /// Computes the canvas coordinate for sample [index] of [item] using its
+  /// true horizontal coordinate `xValues[index]` mapped onto `[xMin, xMax]`.
+  Offset pointForIndex(Rect plotRect, ChartSeriesData item, int index) {
+    final xRange = xMax - xMin;
+    final double xFraction;
+    if (xRange <= 1e-6) {
+      xFraction = item.samples.length <= 1
+          ? 0.5
+          : index / (item.samples.length - 1);
+    } else {
+      xFraction = ((item.xValues[index] - xMin) / xRange).clamp(0.0, 1.0);
+    }
+    final x = plotRect.left + xFraction * plotRect.width;
+
     final value = item.samples[index].value;
     final range = (item.maxVal - item.minVal).abs();
     final effectiveRange = range < 1e-6 ? 1.0 : range;
@@ -297,6 +341,8 @@ class ActivityStreamAreaPainter extends CustomPainter {
   @override
   bool shouldRepaint(covariant ActivityStreamAreaPainter oldDelegate) {
     return oldDelegate.series != series ||
+        oldDelegate.xMin != xMin ||
+        oldDelegate.xMax != xMax ||
         oldDelegate.gridColor != gridColor ||
         oldDelegate.axisTextColor != axisTextColor ||
         oldDelegate.scrubFraction != scrubFraction ||

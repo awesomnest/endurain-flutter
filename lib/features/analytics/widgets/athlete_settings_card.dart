@@ -5,8 +5,8 @@ import 'package:endurain/core/constants/ui_constants.dart';
 import 'package:endurain/core/theme/app_theme_tokens.dart';
 import 'package:endurain/core/theme/brand_colors.dart';
 import 'package:endurain/features/analytics/models/athlete_settings_record.dart';
+import 'package:endurain/features/analytics/screens/athlete_settings_editor_screen.dart';
 import 'package:endurain/features/analytics/widgets/analytics_formatters.dart';
-import 'package:endurain/features/analytics/widgets/athlete_settings_editor_dialog.dart';
 import 'package:endurain/shared/adaptive/adaptive.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -18,6 +18,9 @@ typedef AthleteSettingsCreateCallback = Future<bool> Function({
   int? ftpWatts,
   int? runningThresholdPaceSecKm,
   double? weightKg,
+  List<ZoneBoundModel>? hrZones,
+  List<ZoneBoundModel>? powerZones,
+  List<ZoneBoundModel>? paceZones,
 });
 
 typedef AthleteSettingsUpdateCallback = Future<bool> Function(
@@ -29,14 +32,17 @@ typedef AthleteSettingsUpdateCallback = Future<bool> Function(
   int? ftpWatts,
   int? runningThresholdPaceSecKm,
   double? weightKg,
+  List<ZoneBoundModel>? hrZones,
+  List<ZoneBoundModel>? powerZones,
+  List<ZoneBoundModel>? paceZones,
   required int version,
 });
 
 typedef AthleteSettingsDeleteCallback = Future<bool> Function(String id);
 
 /// Effective-dated physiological thresholds card shown inside the Analytics
-/// Fitness tab with a modal editor dialog for creating, editing, and deleting
-/// dated threshold profiles.
+/// Fitness tab and `AthleteZonesScreen`, launching the full-screen
+/// [AthleteSettingsEditorScreen] to create, edit, and customize zones.
 class AthleteSettingsCard extends StatelessWidget {
   const AthleteSettingsCard({
     super.key,
@@ -78,7 +84,7 @@ class AthleteSettingsCard extends StatelessWidget {
                     ),
                     const SizedBox(height: 2),
                     Text(
-                      'Effective-dated HR, power, and pace thresholds',
+                      'Effective-dated HR, power, pace thresholds & custom zones',
                       style: TextStyle(
                         fontSize: AppThemeTokens.fontSizeCaption,
                         color: muted,
@@ -136,13 +142,27 @@ class AthleteSettingsCard extends StatelessWidget {
     BuildContext context, {
     AthleteSettingsRecord? existing,
   }) async {
-    await showDialog<void>(
-      context: context,
-      builder: (dialogContext) => AthleteSettingsEditorDialog(
-        existing: existing,
-        onSave: (draft) async {
-          if (existing == null) {
-            return onCreate(
+    await Navigator.of(context).push<bool>(
+      MaterialPageRoute<bool>(
+        builder: (_) => AthleteSettingsEditorScreen(
+          existing: existing,
+          onSave: (draft) async {
+            if (existing == null) {
+              return onCreate(
+                effectiveFrom: draft.effectiveFrom,
+                maxHr: draft.maxHr,
+                restingHr: draft.restingHr,
+                lthr: draft.lthr,
+                ftpWatts: draft.ftpWatts,
+                runningThresholdPaceSecKm: draft.runningThresholdPaceSecKm,
+                weightKg: draft.weightKg,
+                hrZones: draft.hrZones,
+                powerZones: draft.powerZones,
+                paceZones: draft.paceZones,
+              );
+            }
+            return onUpdate(
+              existing.id,
               effectiveFrom: draft.effectiveFrom,
               maxHr: draft.maxHr,
               restingHr: draft.restingHr,
@@ -150,20 +170,13 @@ class AthleteSettingsCard extends StatelessWidget {
               ftpWatts: draft.ftpWatts,
               runningThresholdPaceSecKm: draft.runningThresholdPaceSecKm,
               weightKg: draft.weightKg,
+              hrZones: draft.hrZones,
+              powerZones: draft.powerZones,
+              paceZones: draft.paceZones,
+              version: existing.version,
             );
-          }
-          return onUpdate(
-            existing.id,
-            effectiveFrom: draft.effectiveFrom,
-            maxHr: draft.maxHr,
-            restingHr: draft.restingHr,
-            lthr: draft.lthr,
-            ftpWatts: draft.ftpWatts,
-            runningThresholdPaceSecKm: draft.runningThresholdPaceSecKm,
-            weightKg: draft.weightKg,
-            version: existing.version,
-          );
-        },
+          },
+        ),
       ),
     );
   }
@@ -230,6 +243,13 @@ class _AthleteSettingsRow extends StatelessWidget {
         'Pace ${formatAnalyticsPace(pace.toDouble())}',
       if (record.weightKg case final weight?) '${weight.toStringAsFixed(1)} kg',
     ];
+    final zoneChips = <({String label, Color color})>[
+      if (record.hasCustomHrZones) (label: 'Custom HR Zones', color: brand.hr),
+      if (record.hasCustomPowerZones)
+        (label: 'Custom Power Zones', color: brand.effort),
+      if (record.hasCustomPaceZones)
+        (label: 'Custom Pace Zones', color: brand.info),
+    ];
 
     return Row(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -250,28 +270,7 @@ class _AthleteSettingsRow extends StatelessWidget {
                   ),
                   if (isLatest) ...[
                     const SizedBox(width: UIConstants.paddingSmall),
-                    DecoratedBox(
-                      decoration: BoxDecoration(
-                        color: brand.brand.withValues(alpha: 0.14),
-                        borderRadius: BorderRadius.circular(
-                          AppThemeTokens.radiusInput,
-                        ),
-                      ),
-                      child: Padding(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 6,
-                          vertical: 2,
-                        ),
-                        child: Text(
-                          'Active',
-                          style: TextStyle(
-                            fontSize: 11,
-                            fontWeight: FontWeight.w700,
-                            color: brand.brand,
-                          ),
-                        ),
-                      ),
-                    ),
+                    _CompactChip(label: 'Active', color: brand.brand),
                   ],
                 ],
               ),
@@ -283,6 +282,17 @@ class _AthleteSettingsRow extends StatelessWidget {
                   color: analyticsMutedColor(context),
                 ),
               ),
+              if (zoneChips.isNotEmpty) ...[
+                const SizedBox(height: 6),
+                Wrap(
+                  spacing: 6,
+                  runSpacing: 4,
+                  children: [
+                    for (final chip in zoneChips)
+                      _CompactChip(label: chip.label, color: chip.color),
+                  ],
+                ),
+              ],
             ],
           ),
         ),
@@ -308,6 +318,34 @@ class _AthleteSettingsRow extends StatelessWidget {
           ),
         ),
       ],
+    );
+  }
+}
+
+class _CompactChip extends StatelessWidget {
+  const _CompactChip({required this.label, required this.color});
+
+  final String label;
+  final Color color;
+
+  @override
+  Widget build(BuildContext context) {
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        color: color.withValues(alpha: 0.14),
+        borderRadius: BorderRadius.circular(AppThemeTokens.radiusInput),
+      ),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+        child: Text(
+          label,
+          style: TextStyle(
+            fontSize: 11,
+            fontWeight: FontWeight.w700,
+            color: color,
+          ),
+        ),
+      ),
     );
   }
 }

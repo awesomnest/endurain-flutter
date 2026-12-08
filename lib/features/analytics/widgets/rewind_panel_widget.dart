@@ -8,6 +8,7 @@ import 'package:endurain/features/analytics/models/analytics_models.dart';
 import 'package:endurain/features/analytics/widgets/analytics_formatters.dart';
 import 'package:endurain/features/analytics/widgets/rewind_streaks_widgets.dart';
 import 'package:endurain/shared/adaptive/adaptive.dart';
+import 'package:endurain/shared/widgets/training_metric_info_button.dart';
 import 'package:material_ui/material_ui.dart';
 
 /// Displays Year selector, Year-in-Review KPIs & sport breakdown, Calendar
@@ -57,8 +58,31 @@ class RewindPanelWidget extends StatelessWidget {
     final data = rewind;
     if (data == null || data.totalActivities == 0) {
       return AnalyticsCard(
-        child: AdaptiveEmptyStateText(
-          message: 'No Year-in-Review activities recorded for $selectedYear.',
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Row(
+              children: [
+                Text(
+                  'Year in Review · $selectedYear',
+                  style: TextStyle(
+                    fontSize: AppThemeTokens.fontSizeItem,
+                    fontWeight: FontWeight.w700,
+                    color: analyticsTextColor(context),
+                  ),
+                ),
+                const SizedBox(width: 4),
+                const TrainingMetricInfoButton(
+                  topic: TrainingMetricInfoTopic.eddingtonRewind,
+                ),
+              ],
+            ),
+            const SizedBox(height: UIConstants.paddingSmall),
+            AdaptiveEmptyStateText(
+              message:
+                  'No Year-in-Review activities recorded for $selectedYear.',
+            ),
+          ],
         ),
       );
     }
@@ -76,7 +100,7 @@ class RewindPanelWidget extends StatelessWidget {
         children: [
           Row(
             children: [
-              Expanded(
+              Flexible(
                 child: Text(
                   'Year in Review · ${data.year}',
                   style: TextStyle(
@@ -86,6 +110,11 @@ class RewindPanelWidget extends StatelessWidget {
                   ),
                 ),
               ),
+              const SizedBox(width: 4),
+              const TrainingMetricInfoButton(
+                topic: TrainingMetricInfoTopic.eddingtonRewind,
+              ),
+              const Spacer(),
               if (data.mostActiveMonth != null)
                 Text(
                   'Peak: ${formatMonthShort(data.mostActiveMonth!)}',

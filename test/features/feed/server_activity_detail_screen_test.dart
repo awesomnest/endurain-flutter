@@ -3,6 +3,9 @@ import 'package:endurain/features/feed/controllers/server_activity_detail_contro
 import 'package:endurain/features/feed/models/feed_models.dart';
 import 'package:endurain/features/feed/models/server_activity_detail.dart';
 import 'package:endurain/features/feed/screens/server_activity_detail_screen.dart';
+import 'package:endurain/features/feed/widgets/activity_detail_stats_section.dart';
+import 'package:endurain/features/feed/widgets/activity_elevate_card.dart';
+import 'package:endurain/features/feed/widgets/activity_photos_section.dart';
 import 'package:endurain/features/feed/widgets/activity_stream_chart.dart';
 import 'package:flutter_map/flutter_map.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -125,14 +128,13 @@ void main() {
         expect(find.byTooltip('Recenter route'), findsOneWidget);
         expect(find.byTooltip('Full-screen map'), findsOneWidget);
 
-        // Header + description + stats.
+        // Header + stats (Description is now positioned after Laps with Notes/Device).
         expect(find.text('Alpe d Huez'), findsWidgets);
-        expect(find.text('Classic 21 hairpin climb'), findsOneWidget);
         expect(find.text('Activity Metrics'), findsOneWidget);
         expect(find.text('55.00 km'), findsOneWidget);
         expect(find.text('318 W'), findsOneWidget);
 
-        // Scroll down to Elevate analytics, streams chart, laps, private notes, device.
+        // Scroll down to Elevate analytics, streams chart, laps, description, private notes, device.
         await tester.drag(find.byType(ListView), const Offset(0, -600));
         await tester.pumpAndSettle();
 
@@ -167,14 +169,87 @@ void main() {
         expect(find.textContaining('140 bpm'), findsOneWidget);
         expect(find.textContaining('340 W'), findsOneWidget);
 
-        await tester.drag(find.byType(ListView), const Offset(0, -700));
+        await tester.drag(find.byType(ListView), const Offset(0, -800));
         await tester.pumpAndSettle();
 
         expect(find.text('Laps & Splits'), findsOneWidget);
         expect(find.text('2 laps'), findsOneWidget);
+        expect(find.text('Classic 21 hairpin climb'), findsOneWidget);
         expect(find.text('Private Notes'), findsOneWidget);
         expect(find.text('Fuelled with 90g carbs/hr'), findsOneWidget);
         expect(find.text('Recorded with Wahoo ELEMNT Bolt'), findsOneWidget);
+      },
+    );
+
+    testWidgets(
+      'renders Activity Photos directly after Activity Metrics and before Elevate & Telemetry Streams',
+      (tester) async {
+        tester.view.physicalSize = const Size(800, 2600);
+        tester.view.devicePixelRatio = 1.0;
+        addTearDown(tester.view.resetPhysicalSize);
+        addTearDown(tester.view.resetDevicePixelRatio);
+
+        const summary = ServerActivitySummary(
+          id: 'act-photos-order',
+          name: 'Col du Galibier',
+          activityType: 'ride',
+          distance: 42000,
+          totalTimerTime: 5400,
+          media: <ActivityMediaItem>[
+            ActivityMediaItem(
+              id: 'm-1',
+              activityId: 'act-photos-order',
+              mediaType: 'image',
+              url: 'https://example.test/photos/1.jpg',
+            ),
+          ],
+        );
+
+        final service = FakeActivityFeedService(
+          onGetDetail: (_) async =>
+              const ServerActivityDetail(activity: summary),
+          onGetStreams: (_) async => const ServerActivityStreams(
+            elevation: <StreamSample>[
+              StreamSample(index: 0, value: 1200, elapsedSeconds: 0),
+              StreamSample(index: 1, value: 2642, elapsedSeconds: 5400),
+            ],
+          ),
+          onGetAnalytics: (_) async => const ServerActivityAnalytics(
+            stressScore: 110,
+            stressSource: 'power',
+            intensityFactor: 0.88,
+          ),
+        );
+
+        final controller = ServerActivityDetailController(
+          service: service,
+          activityId: 'act-photos-order',
+          initialSummary: summary,
+        );
+        addTearDown(controller.dispose);
+
+        await tester.pumpWidget(
+          TestMaterialApp(
+            child: ServerActivityDetailScreen(
+              controller: controller,
+              measurementSystem: MeasurementSystem.metric,
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        final metricsY = tester
+            .getTopLeft(find.byType(ActivityDetailStatsSection))
+            .dy;
+        final photosY = tester
+            .getTopLeft(find.byType(ActivityPhotosSection))
+            .dy;
+        final elevateY = tester.getTopLeft(find.byType(ActivityElevateCard)).dy;
+        final streamsY = tester.getTopLeft(find.byType(ActivityStreamChart)).dy;
+
+        expect(metricsY, lessThan(photosY));
+        expect(photosY, lessThan(elevateY));
+        expect(elevateY, lessThan(streamsY));
       },
     );
 

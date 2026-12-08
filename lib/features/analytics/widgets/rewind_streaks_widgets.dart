@@ -6,6 +6,7 @@ import 'package:endurain/core/theme/brand_colors.dart';
 import 'package:endurain/features/analytics/models/analytics_models.dart';
 import 'package:endurain/features/analytics/widgets/analytics_formatters.dart';
 import 'package:endurain/shared/adaptive/adaptive.dart';
+import 'package:endurain/shared/widgets/training_metric_info_button.dart';
 import 'package:material_ui/material_ui.dart';
 
 /// Displays Calendar active days, streak KPIs, and a 12-month activity bar
@@ -140,13 +141,23 @@ class RewindEddingtonCard extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Text(
-            'Eddington Number · ${formatSportLabel(eddington.sportCategory)}',
-            style: TextStyle(
-              fontSize: AppThemeTokens.fontSizeItem,
-              fontWeight: FontWeight.w700,
-              color: analyticsTextColor(context),
-            ),
+          Row(
+            children: [
+              Flexible(
+                child: Text(
+                  'Eddington Number · ${formatSportLabel(eddington.sportCategory)}',
+                  style: TextStyle(
+                    fontSize: AppThemeTokens.fontSizeItem,
+                    fontWeight: FontWeight.w700,
+                    color: analyticsTextColor(context),
+                  ),
+                ),
+              ),
+              const SizedBox(width: 4),
+              const TrainingMetricInfoButton(
+                topic: TrainingMetricInfoTopic.eddingtonRewind,
+              ),
+            ],
           ),
           const SizedBox(height: UIConstants.paddingMedium),
           Row(

@@ -1,8 +1,12 @@
+import 'dart:math' as math;
+
 import 'package:endurain/core/constants/ui_constants.dart';
 import 'package:endurain/core/models/measurement_system.dart';
 import 'package:endurain/core/theme/app_theme_tokens.dart';
 import 'package:endurain/core/theme/brand_colors.dart';
 import 'package:endurain/features/feed/models/feed_models.dart';
+import 'package:endurain/features/feed/models/immich_models.dart';
+import 'package:endurain/features/feed/widgets/feed_activity_card_media.dart';
 import 'package:endurain/features/feed/widgets/feed_activity_helpers.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -13,11 +17,16 @@ class FeedActivityCard extends StatelessWidget {
     super.key,
     required this.activity,
     required this.onTap,
+    this.immichPhotoSummary,
     this.measurementSystem,
   });
 
   final ServerActivitySummary activity;
   final VoidCallback onTap;
+
+  /// Optional batch-fetched Immich photo count & preview thumbnails for owned
+  /// activities.
+  final ImmichActivityPhotoSummary? immichPhotoSummary;
 
   /// Optional override used in tests; defaults to [feedMeasurementSystemOf].
   final MeasurementSystem? measurementSystem;
@@ -45,6 +54,15 @@ class FeedActivityCard extends StatelessWidget {
         !activity.hideMap &&
         activity.mapThumbnailUrl != null &&
         activity.mapThumbnailUrl!.isNotEmpty;
+    final immichCount = math.max(
+      immichPhotoSummary?.count ?? 0,
+      immichPhotoSummary?.thumbnails.length ?? 0,
+    );
+    final totalPhotoCount = activity.media.length + immichCount;
+    final hasAnyPhotoStrip =
+        activity.media.isNotEmpty ||
+        (immichPhotoSummary != null &&
+            immichPhotoSummary!.thumbnails.isNotEmpty);
 
     return Material(
       color: theme.cardColor,
@@ -73,6 +91,8 @@ class FeedActivityCard extends StatelessWidget {
                 sport: sport,
                 visibility: visibility,
                 subtitle: subtitleParts.join(' · '),
+                totalPhotoCount: totalPhotoCount,
+                hasImmichPhotos: immichCount > 0,
               ),
               const SizedBox(height: UIConstants.paddingMedium),
               Text(
@@ -102,15 +122,16 @@ class FeedActivityCard extends StatelessWidget {
               ],
               if (showThumbnail) ...[
                 const SizedBox(height: UIConstants.paddingMedium),
-                _MapThumbnailPreview(
+                FeedMapThumbnailPreview(
                   url: activity.mapThumbnailUrl!,
                   hairline: brand.hairline,
                 ),
               ],
-              if (activity.media.isNotEmpty) ...[
+              if (hasAnyPhotoStrip) ...[
                 const SizedBox(height: UIConstants.paddingMedium),
-                _FeedPhotoStrip(
+                FeedPhotoStrip(
                   media: activity.media,
+                  immichSummary: immichPhotoSummary,
                   hairline: brand.hairline,
                 ),
               ],
@@ -129,12 +150,16 @@ class FeedActivityCard extends StatelessWidget {
     required FeedSportPresentation sport,
     required FeedVisibilityPresentation? visibility,
     required String subtitle,
+    required int totalPhotoCount,
+    required bool hasImmichPhotos,
   }) {
     final owner = activity.owner;
     final badgeBg = isDark
         ? AppThemeTokens.brandDarkSurface
         : AppThemeTokens.brandLight;
     final badgeFg = isDark ? AppThemeTokens.brandYellow : AppThemeTokens.brand;
+    final showMetaRow =
+        sport.isVirtual || visibility != null || totalPhotoCount > 0;
 
     return Row(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -212,11 +237,22 @@ class FeedActivityCard extends StatelessWidget {
                 ],
               ),
             ),
-            if (sport.isVirtual || visibility != null) ...[
+            if (showMetaRow) ...[
               const SizedBox(height: 4),
               Row(
                 mainAxisSize: MainAxisSize.min,
                 children: [
+                  if (totalPhotoCount > 0) ...[
+                    FeedPhotoCountBadge(
+                      key: ValueKey<String>(
+                        'feed-card-photo-badge-${activity.id}',
+                      ),
+                      count: totalPhotoCount,
+                      hasImmich: hasImmichPhotos,
+                    ),
+                    if (sport.isVirtual || visibility != null)
+                      const SizedBox(width: 6),
+                  ],
                   if (sport.isVirtual) ...[
                     Text(
                       'Virtual',
@@ -368,126 +404,6 @@ class _StatsStrip extends StatelessWidget {
             ),
           ),
       ],
-    );
-  }
-}
-
-class _MapThumbnailPreview extends StatelessWidget {
-  const _MapThumbnailPreview({required this.url, required this.hairline});
-
-  final String url;
-  final Color hairline;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    return ClipRRect(
-      borderRadius: BorderRadius.circular(AppThemeTokens.radiusInput),
-      child: Container(
-        decoration: BoxDecoration(
-          color: theme.colorScheme.surfaceContainerHighest.withValues(
-            alpha: 0.35,
-          ),
-          border: Border.all(color: hairline),
-          borderRadius: BorderRadius.circular(AppThemeTokens.radiusInput),
-        ),
-        child: AspectRatio(
-          aspectRatio: 16 / 9,
-          child: Image.network(
-            url,
-            fit: BoxFit.cover,
-            loadingBuilder: (context, child, progress) {
-              if (progress == null) {
-                return child;
-              }
-              return Center(
-                child: Icon(
-                  Icons.map_outlined,
-                  size: 28,
-                  color: theme.colorScheme.onSurfaceVariant.withValues(
-                    alpha: 0.5,
-                  ),
-                ),
-              );
-            },
-            errorBuilder: (_, _, _) => const SizedBox.shrink(),
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-class _FeedPhotoStrip extends StatelessWidget {
-  const _FeedPhotoStrip({required this.media, required this.hairline});
-
-  final List<ActivityMediaItem> media;
-  final Color hairline;
-
-  static const int _maxVisible = 5;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final visibleCount = media.length > _maxVisible
-        ? _maxVisible
-        : media.length;
-    final extraCount = media.length - visibleCount;
-
-    return SizedBox(
-      key: const ValueKey<String>('feed-card-photo-strip'),
-      height: 72,
-      child: ListView.separated(
-        scrollDirection: Axis.horizontal,
-        itemCount: visibleCount,
-        separatorBuilder: (_, _) => const SizedBox(width: 6),
-        itemBuilder: (context, index) {
-          final item = media[index];
-          final isOverflowTile = extraCount > 0 && index == visibleCount - 1;
-          return ClipRRect(
-            borderRadius: BorderRadius.circular(AppThemeTokens.radiusInput),
-            child: Container(
-              width: 72,
-              height: 72,
-              decoration: BoxDecoration(
-                color: theme.colorScheme.surfaceContainerHighest.withValues(
-                  alpha: 0.35,
-                ),
-                border: Border.all(color: hairline),
-                borderRadius: BorderRadius.circular(AppThemeTokens.radiusInput),
-              ),
-              child: Stack(
-                fit: StackFit.expand,
-                children: [
-                  Image.network(
-                    item.url,
-                    fit: BoxFit.cover,
-                    errorBuilder: (_, _, _) => Icon(
-                      Icons.photo_outlined,
-                      size: 20,
-                      color: theme.colorScheme.onSurfaceVariant,
-                    ),
-                  ),
-                  if (isOverflowTile)
-                    ColoredBox(
-                      color: Colors.black54,
-                      child: Center(
-                        child: Text(
-                          '+$extraCount',
-                          style: const TextStyle(
-                            color: Colors.white,
-                            fontWeight: FontWeight.w700,
-                            fontSize: 14,
-                          ),
-                        ),
-                      ),
-                    ),
-                ],
-              ),
-            ),
-          );
-        },
-      ),
     );
   }
 }

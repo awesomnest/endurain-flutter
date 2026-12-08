@@ -8,6 +8,7 @@ import 'package:endurain/features/activity/screens/auto_pause_settings_screen.da
 import 'package:endurain/features/activity/screens/start_countdown_settings_screen.dart';
 import 'package:endurain/features/activity/widgets/activity_recording_overlay.dart';
 import 'package:endurain/features/analytics/screens/analytics_screen.dart';
+import 'package:endurain/features/analytics/screens/athlete_zones_screen.dart';
 import 'package:endurain/features/auth/controllers/account_deletion_controller.dart';
 import 'package:endurain/features/auth/controllers/login_controller.dart';
 import 'package:endurain/features/auth/controllers/sign_up_controller.dart';
@@ -276,6 +277,9 @@ class AppScreens {
       appearance: (context) =>
           AppearanceSettingsScreen(controller: infra.themeModeController),
       appUpdates: appUpdates,
+      athleteZones: (context) => AthleteZonesScreen(
+        createController: _services.analytics.createController,
+      ),
       language: (context) =>
           LanguageSettingsScreen(localeController: infra.localeController),
       units: (context) =>

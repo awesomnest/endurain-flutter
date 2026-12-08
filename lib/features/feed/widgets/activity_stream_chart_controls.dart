@@ -321,19 +321,19 @@ class StreamMultiSeriesLegend extends StatelessWidget {
 }
 
 /// Live readout pills showing the scrubbed X coordinate and every overlaid
-/// metric's exact value at [fraction].
+/// metric's exact value at [targetX].
 class StreamMultiScrubReadout extends StatelessWidget {
   const StreamMultiScrubReadout({
     super.key,
     required this.xLabel,
     required this.series,
-    required this.fraction,
+    required this.targetX,
     required this.system,
   });
 
   final String xLabel;
   final List<ChartSeriesData> series;
-  final double fraction;
+  final double targetX;
   final MeasurementSystem system;
 
   @override
@@ -362,12 +362,7 @@ class StreamMultiScrubReadout extends StatelessWidget {
           if (item.samples.isNotEmpty)
             Builder(
               builder: (context) {
-                final idx = item.samples.length == 1
-                    ? 0
-                    : (fraction * (item.samples.length - 1)).round().clamp(
-                        0,
-                        item.samples.length - 1,
-                      );
+                final idx = item.nearestIndexForX(targetX);
                 final valText = formatStreamMetricValue(
                   item.metric,
                   item.samples[idx].value,

@@ -3,23 +3,18 @@ import 'package:endurain/core/models/measurement_system.dart';
 import 'package:endurain/core/theme/app_theme_tokens.dart';
 import 'package:endurain/core/theme/brand_colors.dart';
 import 'package:endurain/features/feed/models/feed_models.dart';
-import 'package:endurain/features/feed/models/server_activity_detail.dart';
-import 'package:endurain/features/feed/widgets/activity_elevate_card.dart';
 import 'package:endurain/features/feed/widgets/feed_activity_helpers.dart';
 import 'package:material_ui/material_ui.dart';
 
-/// Full activity metrics grid and Elevate Training Load / Zone distribution
-/// cards for `ServerActivityDetailScreen`.
+/// Full activity metrics grid card for `ServerActivityDetailScreen`.
 class ActivityDetailStatsSection extends StatelessWidget {
   const ActivityDetailStatsSection({
     super.key,
     required this.activity,
-    this.analytics,
     this.measurementSystem,
   });
 
   final ServerActivitySummary activity;
-  final ServerActivityAnalytics? analytics;
   final MeasurementSystem? measurementSystem;
 
   @override
@@ -28,16 +23,10 @@ class ActivityDetailStatsSection extends StatelessWidget {
     final brand = BrandColors.of(context);
     final metrics = _buildMetrics(system, brand);
 
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        if (metrics.isNotEmpty) _MetricsGridCard(metrics: metrics),
-        if (analytics != null) ...[
-          const SizedBox(height: UIConstants.paddingMedium),
-          ActivityElevateCard(analytics: analytics!),
-        ],
-      ],
-    );
+    if (metrics.isEmpty) {
+      return const SizedBox.shrink();
+    }
+    return _MetricsGridCard(metrics: metrics);
   }
 
   List<_DetailMetric> _buildMetrics(

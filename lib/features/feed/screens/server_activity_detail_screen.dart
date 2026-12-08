@@ -14,6 +14,7 @@ import 'package:endurain/features/feed/models/feed_models.dart';
 import 'package:endurain/features/feed/screens/edit_activity_screen.dart';
 import 'package:endurain/features/feed/widgets/activity_detail_header_card.dart';
 import 'package:endurain/features/feed/widgets/activity_detail_stats_section.dart';
+import 'package:endurain/features/feed/widgets/activity_elevate_card.dart';
 import 'package:endurain/features/feed/widgets/activity_laps_section.dart';
 import 'package:endurain/features/feed/widgets/activity_photos_section.dart';
 import 'package:endurain/features/feed/widgets/activity_stream_chart.dart';
@@ -238,33 +239,11 @@ class _ServerActivityDetailScreenState extends State<ServerActivityDetailScreen>
         owner: _controller.owner,
         isSyncing: _controller.isLoading || _controller.isRefreshing,
       ),
-      if (summary.description != null && summary.description!.isNotEmpty) ...[
-        const SizedBox(height: UIConstants.paddingMedium),
-        ActivityDetailNotesCard(
-          title: 'Description',
-          body: summary.description!,
-        ),
-      ],
       const SizedBox(height: UIConstants.paddingMedium),
       ActivityDetailStatsSection(
         activity: summary,
-        analytics: _controller.analytics,
         measurementSystem: widget.measurementSystem,
       ),
-      if (_controller.streams.availableMetrics.isNotEmpty) ...[
-        const SizedBox(height: UIConstants.paddingMedium),
-        ActivityStreamChart(
-          streams: _controller.streams,
-          selectedMetrics: _controller.selectedMetrics,
-          onToggleMetric: _controller.toggleMetric,
-          xAxisMode: _controller.xAxisMode,
-          onXAxisModeChanged: _controller.setXAxisMode,
-          totalDistanceMeters: summary.distance > 0
-              ? summary.distance.toDouble()
-              : null,
-          measurementSystem: widget.measurementSystem,
-        ),
-      ],
       if (showPhotos) ...[
         const SizedBox(height: UIConstants.paddingMedium),
         ActivityPhotosSection(
@@ -282,12 +261,37 @@ class _ServerActivityDetailScreenState extends State<ServerActivityDetailScreen>
               : null,
         ),
       ],
+      if (_controller.analytics != null) ...[
+        const SizedBox(height: UIConstants.paddingMedium),
+        ActivityElevateCard(analytics: _controller.analytics!),
+      ],
+      if (_controller.streams.availableMetrics.isNotEmpty) ...[
+        const SizedBox(height: UIConstants.paddingMedium),
+        ActivityStreamChart(
+          streams: _controller.streams,
+          selectedMetrics: _controller.selectedMetrics,
+          onToggleMetric: _controller.toggleMetric,
+          xAxisMode: _controller.xAxisMode,
+          onXAxisModeChanged: _controller.setXAxisMode,
+          totalDistanceMeters: summary.distance > 0
+              ? summary.distance.toDouble()
+              : null,
+          measurementSystem: widget.measurementSystem,
+        ),
+      ],
       if (_controller.laps.isNotEmpty && !summary.hideLaps) ...[
         const SizedBox(height: UIConstants.paddingMedium),
         ActivityLapsSection(
           activity: summary,
           laps: _controller.laps,
           measurementSystem: widget.measurementSystem,
+        ),
+      ],
+      if (summary.description != null && summary.description!.isNotEmpty) ...[
+        const SizedBox(height: UIConstants.paddingMedium),
+        ActivityDetailNotesCard(
+          title: 'Description',
+          body: summary.description!,
         ),
       ],
       if (summary.privateNotes != null && summary.privateNotes!.isNotEmpty) ...[

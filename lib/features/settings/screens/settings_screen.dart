@@ -224,6 +224,15 @@ class _SettingsScreenState extends State<SettingsScreen> with OwnedControllers {
                         subtitle: l10n.mapTilesSettingsSubtitle,
                         destination: widget.destinations.tileServer,
                       ),
+                    if (!widget.isGuest &&
+                        widget.destinations.athleteZones != null)
+                      _SettingsNavTile(
+                        materialIcon: Icons.tune_rounded,
+                        cupertinoIcon: CupertinoIcons.slider_horizontal_3,
+                        title: 'Athlete Zones & FTP',
+                        subtitle: 'Max HR, FTP, threshold pace & custom training zones',
+                        destination: widget.destinations.athleteZones,
+                      ),
                   ],
                 ),
                 const SizedBox(height: UIConstants.paddingStandard),

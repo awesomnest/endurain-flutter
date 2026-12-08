@@ -6,6 +6,7 @@ import 'package:endurain/core/theme/brand_colors.dart';
 import 'package:endurain/features/analytics/models/analytics_models.dart';
 import 'package:endurain/features/analytics/widgets/analytics_formatters.dart';
 import 'package:endurain/shared/adaptive/adaptive.dart';
+import 'package:endurain/shared/widgets/training_metric_info_button.dart';
 import 'package:material_ui/material_ui.dart';
 
 /// Displays multi-year cumulative progression curves alongside all-time
@@ -67,9 +68,31 @@ class ProgressionsPanelWidget extends StatelessWidget {
   ) {
     final data = progressions;
     if (data == null || data.years.isEmpty) {
-      return const AnalyticsCard(
-        child: AdaptiveEmptyStateText(
-          message: 'No yearly progression data available yet.',
+      return AnalyticsCard(
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Row(
+              children: [
+                Text(
+                  'Year Progressions',
+                  style: TextStyle(
+                    fontSize: AppThemeTokens.fontSizeItem,
+                    fontWeight: FontWeight.w700,
+                    color: analyticsTextColor(context),
+                  ),
+                ),
+                const SizedBox(width: 4),
+                const TrainingMetricInfoButton(
+                  topic: TrainingMetricInfoTopic.progressions,
+                ),
+              ],
+            ),
+            const SizedBox(height: UIConstants.paddingSmall),
+            const AdaptiveEmptyStateText(
+              message: 'No yearly progression data available yet.',
+            ),
+          ],
         ),
       );
     }
@@ -79,14 +102,24 @@ class ProgressionsPanelWidget extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Text(
-            'Year Progressions · ${_metricLabels[data.metric]} '
-            '(${formatSportLabel(data.sportCategory)})',
-            style: TextStyle(
-              fontSize: AppThemeTokens.fontSizeItem,
-              fontWeight: FontWeight.w700,
-              color: analyticsTextColor(context),
-            ),
+          Row(
+            children: [
+              Flexible(
+                child: Text(
+                  'Year Progressions · ${_metricLabels[data.metric]} '
+                  '(${formatSportLabel(data.sportCategory)})',
+                  style: TextStyle(
+                    fontSize: AppThemeTokens.fontSizeItem,
+                    fontWeight: FontWeight.w700,
+                    color: analyticsTextColor(context),
+                  ),
+                ),
+              ),
+              const SizedBox(width: 4),
+              const TrainingMetricInfoButton(
+                topic: TrainingMetricInfoTopic.progressions,
+              ),
+            ],
           ),
           const SizedBox(height: UIConstants.paddingCompact),
           Wrap(
@@ -138,9 +171,31 @@ class ProgressionsPanelWidget extends StatelessWidget {
   Widget _buildBestEffortsCard(BuildContext context, BrandColors brand) {
     final data = bestEfforts;
     if (data == null || data.records.isEmpty) {
-      return const AnalyticsCard(
-        child: AdaptiveEmptyStateText(
-          message: 'No personal records recorded for this sport filter.',
+      return AnalyticsCard(
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Row(
+              children: [
+                Text(
+                  'Personal Records',
+                  style: TextStyle(
+                    fontSize: AppThemeTokens.fontSizeItem,
+                    fontWeight: FontWeight.w700,
+                    color: analyticsTextColor(context),
+                  ),
+                ),
+                const SizedBox(width: 4),
+                const TrainingMetricInfoButton(
+                  topic: TrainingMetricInfoTopic.bestEfforts,
+                ),
+              ],
+            ),
+            const SizedBox(height: UIConstants.paddingSmall),
+            const AdaptiveEmptyStateText(
+              message: 'No personal records recorded for this sport filter.',
+            ),
+          ],
         ),
       );
     }
@@ -149,13 +204,23 @@ class ProgressionsPanelWidget extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Text(
-            'Personal Records · ${formatSportLabel(data.sportCategory)}',
-            style: TextStyle(
-              fontSize: AppThemeTokens.fontSizeItem,
-              fontWeight: FontWeight.w700,
-              color: analyticsTextColor(context),
-            ),
+          Row(
+            children: [
+              Flexible(
+                child: Text(
+                  'Personal Records · ${formatSportLabel(data.sportCategory)}',
+                  style: TextStyle(
+                    fontSize: AppThemeTokens.fontSizeItem,
+                    fontWeight: FontWeight.w700,
+                    color: analyticsTextColor(context),
+                  ),
+                ),
+              ),
+              const SizedBox(width: 4),
+              const TrainingMetricInfoButton(
+                topic: TrainingMetricInfoTopic.bestEfforts,
+              ),
+            ],
           ),
           const SizedBox(height: UIConstants.paddingMedium),
           for (var i = 0; i < data.records.length; i++) ...[

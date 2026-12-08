@@ -10,6 +10,7 @@ import 'package:endurain/features/analytics/services/polyline_decoder.dart';
 import 'package:endurain/features/analytics/widgets/analytics_formatters.dart';
 import 'package:endurain/shared/adaptive/adaptive.dart';
 import 'package:endurain/shared/map/map_tile_layer.dart';
+import 'package:endurain/shared/widgets/training_metric_info_button.dart';
 import 'package:flutter_map/flutter_map.dart';
 import 'package:latlong2/latlong.dart';
 import 'package:material_ui/material_ui.dart';
@@ -34,9 +35,31 @@ class HeatmapPanelWidget extends StatelessWidget {
   Widget build(BuildContext context) {
     final heatmap = data;
     if (heatmap == null || heatmap.tracks.isEmpty) {
-      return const AnalyticsCard(
-        child: AdaptiveEmptyStateText(
-          message: 'No GPS tracks available to plot on the heatmap.',
+      return AnalyticsCard(
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Row(
+              children: [
+                Text(
+                  'Activity Heatmap',
+                  style: TextStyle(
+                    fontSize: AppThemeTokens.fontSizeItem,
+                    fontWeight: FontWeight.w700,
+                    color: analyticsTextColor(context),
+                  ),
+                ),
+                const SizedBox(width: 4),
+                const TrainingMetricInfoButton(
+                  topic: TrainingMetricInfoTopic.heatmap,
+                ),
+              ],
+            ),
+            const SizedBox(height: UIConstants.paddingSmall),
+            const AdaptiveEmptyStateText(
+              message: 'No GPS tracks available to plot on the heatmap.',
+            ),
+          ],
         ),
       );
     }
@@ -65,7 +88,7 @@ class HeatmapPanelWidget extends StatelessWidget {
         children: [
           Row(
             children: [
-              Expanded(
+              Flexible(
                 child: Text(
                   'Activity Heatmap · ${formatSportLabel(heatmap.sportCategory)}',
                   style: TextStyle(
@@ -75,6 +98,11 @@ class HeatmapPanelWidget extends StatelessWidget {
                   ),
                 ),
               ),
+              const SizedBox(width: 4),
+              const TrainingMetricInfoButton(
+                topic: TrainingMetricInfoTopic.heatmap,
+              ),
+              const Spacer(),
               Text(
                 '${heatmap.trackCount} tracks',
                 style: TextStyle(
