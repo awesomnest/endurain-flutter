@@ -12,11 +12,12 @@ import 'package:endurain/features/notifications/screens/notifications_screen.dar
 import 'package:endurain/features/profile/screens/profile_settings_screen.dart';
 import 'package:endurain/features/security/screens/security_settings_screen.dart';
 import 'package:endurain/features/summary/screens/summary_screen.dart';
+import 'package:endurain/features/wellness/screens/wellness_screen.dart';
 import 'package:endurain/shared/adaptive/adaptive.dart';
 import 'package:material_ui/material_ui.dart';
 
 /// Screen builders for Goals, Summary, Notifications, Profile, Security,
-/// Bulk Imports, and Connected Services.
+/// Bulk Imports, Connected Services, and Health & Wellness.
 ///
 /// Extracted from `AppScreens` so every composition-root file remains compact
 /// and well under the 500-line architecture limit.
@@ -131,6 +132,17 @@ class AccountScreens {
         ),
       ),
       onOpenWebSecurity: openWebSecurity,
+    );
+  }
+
+  Widget wellness(BuildContext context) {
+    return WellnessScreen(
+      isImperial: _measurementSystem(context) == MeasurementSystem.imperial,
+      createController: () => _services.account.createWellnessController(
+        onSyncWatch: () async {
+          await _services.watch.companion.syncPendingSessions();
+        },
+      ),
     );
   }
 }

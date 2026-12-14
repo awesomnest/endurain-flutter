@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:endurain/features/watch/models/watch_fit_handoff.dart';
+import 'package:endurain/features/watch/models/watch_health_handoff.dart';
 import 'package:endurain/features/watch/models/watch_link_status.dart';
 import 'package:endurain/features/watch/models/watch_session_handoff.dart';
 import 'package:endurain/features/watch/models/watch_settings.dart';
@@ -32,6 +33,8 @@ class WatchTransportChannelContract {
   static const String acknowledgeHandoff = 'acknowledgeHandoff';
   static const String drainFitHandoffs = 'drainFitHandoffs';
   static const String acknowledgeFitHandoff = 'acknowledgeFitHandoff';
+  static const String drainHealthHandoffs = 'drainHealthHandoffs';
+  static const String acknowledgeHealthHandoff = 'acknowledgeHealthHandoff';
   static const String publishSettings = 'publishSettings';
   static const String pushRoute = 'pushRoute';
   static const String deleteRoute = 'deleteRoute';
@@ -39,12 +42,14 @@ class WatchTransportChannelContract {
   // Method argument keys.
   static const String argVersion = 'version';
   static const String argSessionId = 'sessionId';
+  static const String argDayKey = 'dayKey';
   static const String argAutoPauseEnabled = 'autoPauseEnabled';
   static const String argAutoPauseDelaySeconds = 'autoPauseDelaySeconds';
   static const String argMaxHr = 'maxHr';
   static const String argRestingHr = 'restingHr';
   static const String argDirectUploadUrl = 'directUploadUrl';
   static const String argDirectUploadApiKey = 'directUploadApiKey';
+  static const String argPassiveHealthEnabled = 'passiveHealthEnabled';
   static const String argRouteId = 'id';
   static const String argRouteName = 'name';
   static const String argPointsJson = 'pointsJson';
@@ -230,6 +235,26 @@ class MethodChannelWatchTransport implements WatchTransportAdapter {
     return handoffs;
   }
 
+  @override
+  Future<List<WatchHealthHandoff>> drainPendingHealthHandoffs() async {
+    final result = await _invokeDrain(
+      WatchTransportChannelContract.drainHealthHandoffs,
+    );
+    if (result == null) {
+      return const <WatchHealthHandoff>[];
+    }
+    final handoffs = <WatchHealthHandoff>[];
+    for (final entry in result) {
+      if (entry is! Map) continue;
+      try {
+        handoffs.add(WatchHealthHandoff.fromChannelMap(entry));
+      } on FormatException {
+        continue;
+      }
+    }
+    return handoffs;
+  }
+
   /// Returns `null` when the native transport is absent or returned nothing.
   Future<List<Object?>?> _invokeDrain(String method) async {
     try {
@@ -275,6 +300,22 @@ class MethodChannelWatchTransport implements WatchTransportAdapter {
   }
 
   @override
+  Future<void> acknowledgeHealthHandoff(String dayKey) async {
+    try {
+      await _methodChannel.invokeMethod<void>(
+        WatchTransportChannelContract.acknowledgeHealthHandoff,
+        {
+          WatchTransportChannelContract.argVersion:
+              WatchTransportChannelContract.payloadVersion,
+          WatchTransportChannelContract.argDayKey: dayKey,
+        },
+      );
+    } on MissingPluginException {
+      return;
+    }
+  }
+
+  @override
   Future<void> publishSettings(WatchSettings settings) async {
     try {
       await _methodChannel.invokeMethod<void>(
@@ -286,6 +327,8 @@ class MethodChannelWatchTransport implements WatchTransportAdapter {
               settings.autoPauseEnabled,
           WatchTransportChannelContract.argAutoPauseDelaySeconds:
               settings.autoPauseDelaySeconds,
+          WatchTransportChannelContract.argPassiveHealthEnabled:
+              settings.passiveHealthEnabled,
           if (settings.maxHr != null)
             WatchTransportChannelContract.argMaxHr: settings.maxHr,
           if (settings.restingHr != null)

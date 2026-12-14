@@ -5,6 +5,7 @@ import 'dart:typed_data';
 import 'package:endurain/core/diagnostics/diagnostics_service.dart';
 import 'package:endurain/features/activity/repositories/local_activity_repository.dart';
 import 'package:endurain/features/watch/models/watch_fit_handoff.dart';
+import 'package:endurain/features/watch/models/watch_health_handoff.dart';
 import 'package:endurain/features/watch/models/watch_link_status.dart';
 import 'package:endurain/features/watch/models/watch_session_handoff.dart';
 import 'package:endurain/features/watch/models/watch_settings.dart';
@@ -26,6 +27,7 @@ class FakeWatchTransport implements WatchTransportAdapter {
   FakeWatchTransport({
     this.handoffs = const [],
     this.fitHandoffs = const [],
+    this.healthHandoffs = const [],
     this.status = WatchLinkStatus.connected,
     this.failDrain = false,
   });
@@ -33,11 +35,13 @@ class FakeWatchTransport implements WatchTransportAdapter {
   final controller = StreamController<WatchTransportEvent>.broadcast();
   List<WatchSessionHandoff> handoffs;
   List<WatchFitHandoff> fitHandoffs;
+  List<WatchHealthHandoff> healthHandoffs;
   WatchLinkStatus status;
   bool failDrain;
 
   final List<String> acknowledged = <String>[];
   final List<String> acknowledgedFit = <String>[];
+  final List<String> acknowledgedHealth = <String>[];
   final Map<String, ({String name, String pointsJson})> pushedRoutes =
       <String, ({String name, String pointsJson})>{};
   final List<String> deletedRoutes = <String>[];
@@ -102,6 +106,20 @@ class FakeWatchTransport implements WatchTransportAdapter {
   Future<void> acknowledgeFitHandoff(String sessionId) async {
     acknowledgedFit.add(sessionId);
     if (!_firstAcknowledgement.isCompleted) _firstAcknowledgement.complete();
+  }
+
+  @override
+  Future<List<WatchHealthHandoff>> drainPendingHealthHandoffs() async {
+    if (failDrain) {
+      throw StateError('transport unavailable');
+    }
+    return healthHandoffs;
+  }
+
+  @override
+  Future<void> acknowledgeHealthHandoff(String dayKey) async {
+    acknowledgedHealth.add(dayKey);
+    healthHandoffs = healthHandoffs.where((h) => h.dayKey != dayKey).toList();
   }
 
   @override

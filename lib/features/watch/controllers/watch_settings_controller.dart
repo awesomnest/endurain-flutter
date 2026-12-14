@@ -48,6 +48,7 @@ class WatchSettingsController extends SafeNotifier {
   int? _restingHr;
   String? _directUploadUrl;
   String? _directUploadApiKey;
+  bool _passiveHealthEnabled = true;
   List<LocalActivityRecord> _gpxActivities = const <LocalActivityRecord>[];
   Set<String> _pushedRouteIds = <String>{};
   String? _statusMessage;
@@ -63,6 +64,7 @@ class WatchSettingsController extends SafeNotifier {
   int? get restingHr => _restingHr;
   String? get directUploadUrl => _directUploadUrl;
   String? get directUploadApiKey => _directUploadApiKey;
+  bool get passiveHealthEnabled => _passiveHealthEnabled;
   List<LocalActivityRecord> get gpxActivities => _gpxActivities;
   Set<String> get pushedRouteIds => Set<String>.unmodifiable(_pushedRouteIds);
   String? get statusMessage => _statusMessage;
@@ -88,6 +90,7 @@ class WatchSettingsController extends SafeNotifier {
       _restingHr = prefs.restingHr;
       _directUploadUrl = prefs.directUploadUrl;
       _directUploadApiKey = prefs.directUploadApiKey;
+      _passiveHealthEnabled = prefs.passiveHealthEnabled;
       _pushedRouteIds = Set<String>.of(prefs.pushedRouteIds);
       _gpxActivities = results[2]! as List<LocalActivityRecord>;
       _errorMessage = null;
@@ -125,13 +128,25 @@ class WatchSettingsController extends SafeNotifier {
     }
   }
 
-  /// Validates, persists, and publishes HR zones and optional Home-LAN direct
-  /// upload settings to the paired watch. Returns `true` on success.
+  /// Persists and syncs the 24/7 passive health tracking toggle immediately.
+  Future<bool> setPassiveHealthEnabled(bool enabled) {
+    return saveAndPublishSettings(
+      maxHr: _maxHr,
+      restingHr: _restingHr,
+      directUploadUrl: _directUploadUrl,
+      directUploadApiKey: _directUploadApiKey,
+      passiveHealthEnabled: enabled,
+    );
+  }
+
+  /// Validates, persists, and publishes HR zones, 24/7 passive health toggle,
+  /// and optional Home-LAN direct upload settings to the paired watch.
   Future<bool> saveAndPublishSettings({
     int? maxHr,
     int? restingHr,
     String? directUploadUrl,
     String? directUploadApiKey,
+    bool? passiveHealthEnabled,
   }) async {
     final validationError = _validateSettings(
       maxHr: maxHr,
@@ -153,11 +168,13 @@ class WatchSettingsController extends SafeNotifier {
     try {
       final normalizedUrl = _normalizeOptionalText(directUploadUrl);
       final normalizedKey = _normalizeOptionalText(directUploadApiKey);
+      final nextPassive = passiveHealthEnabled ?? _passiveHealthEnabled;
       await _settingsRepository.saveSettings(
         maxHr: maxHr,
         restingHr: restingHr,
         directUploadUrl: normalizedUrl,
         directUploadApiKey: normalizedKey,
+        passiveHealthEnabled: nextPassive,
       );
       final base =
           await _readBaseSettings?.call() ??
@@ -173,6 +190,7 @@ class WatchSettingsController extends SafeNotifier {
           restingHr: restingHr,
           directUploadUrl: normalizedUrl,
           directUploadApiKey: normalizedKey,
+          passiveHealthEnabled: nextPassive,
         ),
       );
       if (isDisposed) {
@@ -182,6 +200,7 @@ class WatchSettingsController extends SafeNotifier {
       _restingHr = restingHr;
       _directUploadUrl = normalizedUrl;
       _directUploadApiKey = normalizedKey;
+      _passiveHealthEnabled = nextPassive;
       _statusMessage = 'Watch settings saved and synced.';
       return true;
     } catch (_) {
@@ -290,6 +309,7 @@ class WatchSettingsController extends SafeNotifier {
       restingHr: restingHr,
       directUploadUrl: _directUploadUrl,
       directUploadApiKey: _directUploadApiKey,
+      passiveHealthEnabled: _passiveHealthEnabled,
     );
     final base =
         await _readBaseSettings?.call() ??
@@ -302,6 +322,7 @@ class WatchSettingsController extends SafeNotifier {
         restingHr: restingHr,
         directUploadUrl: _directUploadUrl,
         directUploadApiKey: _directUploadApiKey,
+        passiveHealthEnabled: _passiveHealthEnabled,
       ),
     );
   }

@@ -163,6 +163,7 @@ class AppScreens {
       urlLauncher: _services.infra.urlLauncher,
       onOpenSummary: () => adaptivePush<void>(context, accountScreens.summary),
       onOpenGoals: () => adaptivePush<void>(context, accountScreens.goals),
+      onOpenWellness: () => adaptivePush<void>(context, accountScreens.wellness),
     );
   }
 
@@ -229,6 +230,8 @@ class AppScreens {
         saveServerSettings: _services
             .createMapSettingsRepository()
             .saveFromServerSettings,
+        loadSavedServerUrl: infra.secureStorage.getServerUrl,
+        loadSavedUsername: infra.secureStorage.getUsername,
         config: _services.config,
         diagnostics: infra.diagnostics,
       ),
@@ -293,6 +296,7 @@ class AppScreens {
       profile: accountScreens.profile,
       security: accountScreens.security,
       notifications: accountScreens.notifications,
+      wellness: accountScreens.wellness,
       summary: accountScreens.summary,
       goals: accountScreens.goals,
       appearance: (context) =>
@@ -334,6 +338,7 @@ class AppScreens {
       ),
       watch: (context) => WatchSettingsScreen(
         createController: _services.watch.createSettingsController,
+        onOpenWellness: () => adaptivePush<void>(context, accountScreens.wellness),
       ),
       integrations: accountScreens.integrations,
       immich: (context) => ImmichSettingsScreen(

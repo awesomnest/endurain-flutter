@@ -32,10 +32,16 @@ class PhoneListenerService : WearableListenerService() {
                         DataMapItem.fromDataItem(item)
                             .dataMap
                             .readWatchSettings()
-                            ?.let(app.phoneSettings::saveSyncedSettings)
+                            ?.let { settings ->
+                                app.phoneSettings.saveSyncedSettings(settings)
+                                app.passiveHealthManager.refreshPermissionsAndRegister()
+                            }
                     }
                     WatchProtocol.sessionIdFromFitAckPath(path) != null -> {
                         WatchProtocol.sessionIdFromFitAckPath(path)?.let(app.phoneLink::fitAcknowledged)
+                    }
+                    WatchProtocol.dayKeyFromHealthAckPath(path) != null -> {
+                        WatchProtocol.dayKeyFromHealthAckPath(path)?.let(app.phoneLink::healthAcknowledged)
                     }
                     WatchProtocol.routeIdFromPath(path) != null -> {
                         val routeId = WatchProtocol.routeIdFromPath(path) ?: continue

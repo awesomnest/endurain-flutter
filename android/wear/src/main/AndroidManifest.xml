@@ -33,6 +33,8 @@
         android:name="android.permission.BLUETOOTH_SCAN"
         android:usesPermissionFlags="neverForLocation" />
     <uses-permission android:name="android.permission.BLUETOOTH_CONNECT" />
+    <!-- Re-register 24/7 passive steps & sleep monitoring after watch reboot. -->
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
 
     <application
         android:name=".EndurainWearApplication"
@@ -67,6 +69,21 @@
             android:name=".ExerciseService"
             android:exported="false"
             android:foregroundServiceType="health|location" />
+
+        <!-- 24/7 Wear OS Health Services passive listener for steps, HR, and sleep. -->
+        <service
+            android:name=".PassiveHealthListenerService"
+            android:exported="true"
+            android:permission="com.google.android.wearable.healthservices.permission.PASSIVE_DATA_BINDING" />
+
+        <receiver
+            android:name=".PassiveHealthBootReceiver"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+            </intent-filter>
+        </receiver>
 
         <!-- Tile with the last workout and the sync state that opens the app, to
              start a workout from the watch face carousel. -->
@@ -115,6 +132,10 @@
                 <data
                     android:host="*"
                     android:pathPrefix="/endurain/fit_ack"
+                    android:scheme="wear" />
+                <data
+                    android:host="*"
+                    android:pathPrefix="/endurain/health_ack"
                     android:scheme="wear" />
                 <data
                     android:host="*"

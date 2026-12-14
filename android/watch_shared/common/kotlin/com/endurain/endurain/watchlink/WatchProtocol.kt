@@ -37,13 +37,17 @@ object WatchProtocol {
 
     const val FIT_HANDOFF_PATH_PREFIX = "/endurain/fit_handoff"
     const val FIT_ACK_PATH_PREFIX = "/endurain/fit_ack"
+    const val HEALTH_HANDOFF_PATH_PREFIX = "/endurain/health_handoff"
+    const val HEALTH_ACK_PATH_PREFIX = "/endurain/health_ack"
     const val ROUTE_PATH_PREFIX = "/endurain/route"
     const val FIT_ASSET_KEY = "fit_bytes"
+    const val HEALTH_ASSET_KEY = "health_json"
     const val ROUTE_ASSET_KEY = "route_json"
 
     const val KEY_SESSION_ID = "sessionId"
     const val KEY_VERSION = "version"
     const val KEY_PAYLOAD = "payload"
+    const val KEY_HEALTH_DAY = "day_key"
 
     /** Metadata keys carried on `/endurain/fit_handoff/<hex>` Data Layer items. */
     const val KEY_FIT_SESSION_ID = "session_id"
@@ -61,6 +65,7 @@ object WatchProtocol {
     const val KEY_RESTING_HR = "restingHr"
     const val KEY_DIRECT_UPLOAD_URL = "directUploadUrl"
     const val KEY_DIRECT_UPLOAD_API_KEY = "directUploadApiKey"
+    const val KEY_PASSIVE_HEALTH_ENABLED = "passiveHealthEnabled"
 
     /** The shortest auto-pause delay a settings payload may carry, as `WatchProtocol.swift` checks. */
     const val MIN_AUTO_PAUSE_DELAY_SECONDS = 1
@@ -93,11 +98,23 @@ object WatchProtocol {
     fun fitAckPath(sessionId: String): String =
         "$FIT_ACK_PATH_PREFIX/${HandoffFileStore.encode(sessionId)}"
 
+    fun healthHandoffPath(dayKey: String): String =
+        "$HEALTH_HANDOFF_PATH_PREFIX/${HandoffFileStore.encode(dayKey)}"
+
+    fun healthAckPath(dayKey: String): String =
+        "$HEALTH_ACK_PATH_PREFIX/${HandoffFileStore.encode(dayKey)}"
+
     fun routePath(routeId: String): String =
         "$ROUTE_PATH_PREFIX/${HandoffFileStore.encode(routeId)}"
 
     fun sessionIdFromFitAckPath(path: String?): String? =
         sessionIdFromPath(path, "$FIT_ACK_PATH_PREFIX/")
+
+    fun dayKeyFromHealthHandoffPath(path: String?): String? =
+        sessionIdFromPath(path, "$HEALTH_HANDOFF_PATH_PREFIX/")
+
+    fun dayKeyFromHealthAckPath(path: String?): String? =
+        sessionIdFromPath(path, "$HEALTH_ACK_PATH_PREFIX/")
 
     fun routeIdFromPath(path: String?): String? =
         sessionIdFromPath(path, "$ROUTE_PATH_PREFIX/")

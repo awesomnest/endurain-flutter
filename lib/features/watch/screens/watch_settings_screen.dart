@@ -2,26 +2,31 @@ import 'dart:async';
 
 import 'package:cupertino_ui/cupertino_ui.dart';
 import 'package:endurain/core/constants/ui_constants.dart';
-import 'package:endurain/features/activity/models/local_activity_record.dart';
 import 'package:endurain/features/watch/controllers/watch_settings_controller.dart';
 import 'package:endurain/features/watch/models/watch_link_status.dart';
+import 'package:endurain/features/watch/widgets/watch_route_pusher_section.dart';
 import 'package:endurain/shared/adaptive/adaptive.dart';
 import 'package:endurain/shared/layout/readable_content.dart';
 import 'package:endurain/shared/state/owned_controllers.dart';
 import 'package:material_ui/material_ui.dart';
 
 /// Companion-watch configuration screen: displays live watch link status,
-/// heart-rate zone thresholds, optional Home-LAN direct Wi-Fi upload
-/// credentials, and a GPX route pusher backed by local GPX activities.
+/// 24/7 passive health tracking toggle, HR zone thresholds, optional Home-LAN
+/// direct Wi-Fi upload credentials, and a GPX route pusher.
 class WatchSettingsScreen extends StatefulWidget {
-  const WatchSettingsScreen({super.key, this.controller, this.createController})
-    : assert(
-        controller != null || createController != null,
-        'Pass a controller or a factory for one.',
-      );
+  const WatchSettingsScreen({
+    super.key,
+    this.controller,
+    this.createController,
+    this.onOpenWellness,
+  }) : assert(
+         controller != null || createController != null,
+         'Pass a controller or a factory for one.',
+       );
 
   final WatchSettingsController? controller;
   final WatchSettingsController Function()? createController;
+  final VoidCallback? onOpenWellness;
 
   @override
   State<WatchSettingsScreen> createState() => _WatchSettingsScreenState();
@@ -130,6 +135,38 @@ class _WatchSettingsScreenState extends State<WatchSettingsScreen>
                   _FeedbackBanner(message: status, isError: false),
                 ],
                 const SizedBox(height: UIConstants.paddingStandard),
+                AdaptiveListSection(
+                  header: '24/7 Health Tracking (Direct Wear OS)',
+                  children: [
+                    AdaptiveSwitchListTile(
+                      title: 'Steps, Sleep & Resting HR',
+                      subtitle:
+                          'Collect directly from watch sensors with zero '
+                          'Samsung Health or Health Connect.',
+                      value: _controller.passiveHealthEnabled,
+                      onChanged: _controller.isSaving
+                          ? null
+                          : (enabled) => unawaited(
+                              _controller.setPassiveHealthEnabled(enabled),
+                            ),
+                    ),
+                    if (widget.onOpenWellness != null)
+                      AdaptiveListTile(
+                        leading: const AdaptiveIcon(
+                          materialIcon: Icons.favorite_outline,
+                          cupertinoIcon: CupertinoIcons.heart,
+                        ),
+                        title: 'Open Health & Wellness',
+                        subtitle: 'View synced steps, sleep hypnograms & RHR',
+                        trailing: const AdaptiveIcon(
+                          materialIcon: Icons.chevron_right,
+                          cupertinoIcon: CupertinoIcons.chevron_forward,
+                        ),
+                        onTap: widget.onOpenWellness,
+                      ),
+                  ],
+                ),
+                const SizedBox(height: UIConstants.paddingStandard),
                 _HeartRateZonesSection(
                   maxHrController: _maxHrController,
                   restingHrController: _restingHrController,
@@ -160,7 +197,7 @@ class _WatchSettingsScreenState extends State<WatchSettingsScreen>
                   onPressed: _controller.isSaving ? null : _saveSettings,
                 ),
                 const SizedBox(height: UIConstants.paddingLarge),
-                _RoutePusherSection(
+                WatchRoutePusherSection(
                   activities: _controller.gpxActivities,
                   pushedRouteIds: _controller.pushedRouteIds,
                   busyRouteId: _controller.busyRouteId,
@@ -355,103 +392,6 @@ class _DirectUploadSection extends StatelessWidget {
           ),
         ),
       ],
-    );
-  }
-}
-
-class _RoutePusherSection extends StatelessWidget {
-  const _RoutePusherSection({
-    required this.activities,
-    required this.pushedRouteIds,
-    required this.busyRouteId,
-    required this.onPush,
-    required this.onDelete,
-  });
-
-  final List<LocalActivityRecord> activities;
-  final Set<String> pushedRouteIds;
-  final String? busyRouteId;
-  final ValueChanged<LocalActivityRecord> onPush;
-  final ValueChanged<String> onDelete;
-
-  @override
-  Widget build(BuildContext context) {
-    return AdaptiveListSection(
-      header: 'Breadcrumb Routes (Local GPX)',
-      children: [
-        if (activities.isEmpty)
-          const AdaptiveEmptyStateText(
-            message: 'No local GPX activities available to send to the watch.',
-          )
-        else
-          for (final record in activities)
-            _RouteActivityTile(
-              record: record,
-              isPushed: pushedRouteIds.contains(record.id),
-              isBusy: busyRouteId == record.id,
-              anyBusy: busyRouteId != null,
-              onPush: () => onPush(record),
-              onDelete: () => onDelete(record.id),
-            ),
-      ],
-    );
-  }
-}
-
-class _RouteActivityTile extends StatelessWidget {
-  const _RouteActivityTile({
-    required this.record,
-    required this.isPushed,
-    required this.isBusy,
-    required this.anyBusy,
-    required this.onPush,
-    required this.onDelete,
-  });
-
-  final LocalActivityRecord record;
-  final bool isPushed;
-  final bool isBusy;
-  final bool anyBusy;
-  final VoidCallback onPush;
-  final VoidCallback onDelete;
-
-  @override
-  Widget build(BuildContext context) {
-    final date = record.startedAt.toLocal();
-    final month = date.month.toString().padLeft(2, '0');
-    final day = date.day.toString().padLeft(2, '0');
-    final km = (record.distanceMeters / 1000).toStringAsFixed(1);
-    final sport = record.activityType.apiValue;
-    final label = '${sport[0].toUpperCase()}${sport.substring(1)}';
-
-    return AdaptiveListTile(
-      leading: const AdaptiveIcon(
-        materialIcon: Icons.route,
-        cupertinoIcon: CupertinoIcons.map,
-      ),
-      title: '$label • ${date.year}-$month-$day',
-      subtitle: isPushed
-          ? '$km km • On watch'
-          : '$km km • ${record.pointCount} points',
-      trailing: isBusy
-          ? const SizedBox(
-              width: 20,
-              height: 20,
-              child: AdaptiveLoadingIndicator(),
-            )
-          : isPushed
-          ? AdaptiveButton(
-              label: 'Remove',
-              variant: AdaptiveButtonVariant.secondary,
-              destructive: true,
-              onPressed: anyBusy ? null : onDelete,
-            )
-          : AdaptiveButton(
-              label: 'Send',
-              variant: AdaptiveButtonVariant.secondary,
-              onPressed: anyBusy ? null : onPush,
-            ),
-      onTap: anyBusy ? null : (isPushed ? onDelete : onPush),
     );
   }
 }

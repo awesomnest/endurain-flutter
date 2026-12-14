@@ -11,6 +11,7 @@ import 'package:endurain/core/models/server_settings.dart';
 import 'package:endurain/core/services/platform/app_links_service.dart';
 import 'package:endurain/core/utils/server_url_resolver.dart';
 import 'package:endurain/features/auth/services/auth_coordinator.dart';
+import 'package:endurain/features/auth/utils/saved_server_url_parser.dart';
 import 'package:endurain/shared/state/safe_notifier.dart';
 import 'package:flutter/foundation.dart' show ValueChanged, VoidCallback;
 
@@ -27,9 +28,13 @@ class LoginController extends SafeNotifier {
     required this._authCoordinator,
     AppLinksService? appLinksService,
     ServerSettingsSaver? saveServerSettings,
+    Future<String?> Function()? loadSavedServerUrl,
+    Future<String?> Function()? loadSavedUsername,
     AppConfig? config,
     DiagnosticsRecorder? diagnostics,
   }) : _saveServerSettings = saveServerSettings,
+       _loadSavedServerUrl = loadSavedServerUrl,
+       _loadSavedUsername = loadSavedUsername,
        _appLinksService = appLinksService ?? DefaultAppLinksService(),
        _config = config ?? AppConfig.defaults,
        _diagnostics = diagnostics ?? const NoopDiagnosticsRecorder();
@@ -37,6 +42,8 @@ class LoginController extends SafeNotifier {
   final AuthCoordinator _authCoordinator;
   final AppLinksService _appLinksService;
   final ServerSettingsSaver? _saveServerSettings;
+  final Future<String?> Function()? _loadSavedServerUrl;
+  final Future<String?> Function()? _loadSavedUsername;
   final AppConfig _config;
   final DiagnosticsRecorder _diagnostics;
 
@@ -90,6 +97,94 @@ class LoginController extends SafeNotifier {
     if (!_config.allowInsecureTransportFor(raw)) return false;
     final uri = Uri.tryParse(raw);
     return uri != null && uri.isScheme('http');
+  }
+
+  /// Reads the last used server URL and username and, for saved `https://`
+  /// servers, silently connects to skip straight to Step 2 (password / SSO).
+  /// Plain `http://` URLs stay on Step 1 so the security confirmation runs.
+  Future<
+    ({
+      String? scheme,
+      String? host,
+      String? username,
+      IdentityProvider? autoRedirectProvider,
+    })?
+  >
+  restoreSavedLogin() async {
+    if (_loadSavedServerUrl == null && _loadSavedUsername == null) return null;
+    final rawUrl = await _safeRead(_loadSavedServerUrl);
+    final rawUsername = await _safeRead(_loadSavedUsername);
+    if (isDisposed) return null;
+
+    final parsed = parseSavedServerUrl(rawUrl);
+    final trimmedUser = rawUsername?.trim();
+    final username = trimmedUser != null && trimmedUser.isNotEmpty
+        ? trimmedUser
+        : null;
+    if (parsed == null && username == null) return null;
+    if (parsed == null || parsed.scheme != 'https') {
+      return (
+        scheme: parsed?.scheme,
+        host: parsed?.host,
+        username: username,
+        autoRedirectProvider: null,
+      );
+    }
+
+    final fullUrl = '${parsed.scheme}://${parsed.host}';
+    _setLoading(true);
+    try {
+      _serverUrl = fullUrl;
+      final settings = await _authCoordinator.getServerSettings(fullUrl);
+      if (isDisposed) return null;
+      final providers = settings.ssoEnabled
+          ? await _loadEnabledProvidersBestEffort(fullUrl)
+          : const <IdentityProvider>[];
+      if (isDisposed) return null;
+      _serverSettings = settings;
+      _availableIdPs = providers;
+      _isStep2 = true;
+      _setLoading(false);
+      final autoIdp =
+          settings.ssoEnabled &&
+              settings.ssoAutoRedirect &&
+              providers.length == 1
+          ? providers.first
+          : null;
+      return (
+        scheme: parsed.scheme,
+        host: parsed.host,
+        username: username,
+        autoRedirectProvider: autoIdp,
+      );
+    } catch (_) {
+      if (!isDisposed) _setLoading(false);
+      return (
+        scheme: parsed.scheme,
+        host: parsed.host,
+        username: username,
+        autoRedirectProvider: null,
+      );
+    }
+  }
+
+  Future<String?> _safeRead(Future<String?> Function()? reader) async {
+    if (reader == null) return null;
+    try {
+      return await reader();
+    } catch (_) {
+      return null;
+    }
+  }
+
+  Future<List<IdentityProvider>> _loadEnabledProvidersBestEffort(
+    String serverUrl,
+  ) async {
+    try {
+      return await _authCoordinator.getEnabledProviders(serverUrl);
+    } catch (_) {
+      return const [];
+    }
   }
 
   void startSsoCallbackListener({

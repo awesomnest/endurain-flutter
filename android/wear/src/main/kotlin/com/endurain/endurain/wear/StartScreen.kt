@@ -45,6 +45,8 @@ internal fun StartScreen(
     onStart: (WatchActivityType) -> Unit = {},
     onCycleCountdown: () -> Unit,
     onStartSport: (WatchSport) -> Unit = { onStart(it.legacyActivityType) },
+    onOpenHealth: (() -> Unit)? = null,
+    todaySteps: Int = 0,
     onOpenHistory: (() -> Unit)? = null,
     onOpenSensors: (() -> Unit)? = null,
     routes: List<WatchRoute> = emptyList(),
@@ -107,6 +109,24 @@ internal fun StartScreen(
                     modifier = Modifier.fillMaxWidth().transformedHeight(this, transformationSpec),
                     transformation = SurfaceTransformation(transformationSpec),
                 ) { Text(stringResource(R.string.app_name)) }
+            }
+            if (onOpenHealth != null) {
+                item {
+                    val label =
+                        if (todaySteps > 0) {
+                            stringResource(R.string.health_button_steps, todaySteps)
+                        } else {
+                            stringResource(R.string.health_title)
+                        }
+                    Button(
+                        onClick = onOpenHealth,
+                        enabled = enabled,
+                        colors = ButtonDefaults.filledTonalButtonColors(),
+                        modifier = Modifier.fillMaxWidth().transformedHeight(this, transformationSpec),
+                        transformation = SurfaceTransformation(transformationSpec),
+                        label = { Text(label, maxLines = 1) },
+                    )
+                }
             }
             WatchSport.entries.forEach { sport ->
                 item {

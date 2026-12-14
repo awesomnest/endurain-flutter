@@ -6,6 +6,7 @@ import 'package:endurain/features/activity/models/local_activity_record.dart';
 import 'package:endurain/features/activity/repositories/local_activity_repository.dart';
 import 'package:endurain/features/watch/controllers/watch_settings_controller.dart';
 import 'package:endurain/features/watch/models/watch_fit_handoff.dart';
+import 'package:endurain/features/watch/models/watch_health_handoff.dart';
 import 'package:endurain/features/watch/models/watch_link_status.dart';
 import 'package:endurain/features/watch/models/watch_session_handoff.dart';
 import 'package:endurain/features/watch/models/watch_settings.dart';
@@ -46,6 +47,13 @@ class _FakeTransport implements WatchTransportAdapter {
 
   @override
   Future<void> acknowledgeFitHandoff(String sessionId) async {}
+
+  @override
+  Future<List<WatchHealthHandoff>> drainPendingHealthHandoffs() async =>
+      const [];
+
+  @override
+  Future<void> acknowledgeHealthHandoff(String dayKey) async {}
 
   @override
   Future<void> publishSettings(WatchSettings settings) async {
@@ -271,9 +279,17 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(transport.pushedRoutes.containsKey('gpx-run-1'), isTrue);
-    expect(find.text('Remove'), findsOneWidget);
+    final removeButton = find.text('Remove');
+    await tester.scrollUntilVisible(
+      removeButton,
+      200,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await tester.ensureVisible(removeButton);
+    await tester.pumpAndSettle();
+    expect(removeButton, findsOneWidget);
 
-    await tester.tap(find.text('Remove'));
+    await tester.tap(removeButton);
     await tester.pumpAndSettle();
 
     expect(transport.deletedRoutes, ['gpx-run-1']);

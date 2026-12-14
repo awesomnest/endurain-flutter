@@ -4,6 +4,7 @@ import 'package:endurain/core/diagnostics/diagnostics_service.dart';
 import 'package:endurain/core/utils/serial_task_queue.dart';
 import 'package:endurain/core/utils/single_flight.dart';
 import 'package:endurain/features/watch/models/watch_fit_handoff.dart';
+import 'package:endurain/features/watch/models/watch_health_handoff.dart';
 import 'package:endurain/features/watch/models/watch_session_handoff.dart';
 import 'package:endurain/features/watch/models/watch_settings.dart';
 import 'package:endurain/features/watch/models/watch_transport_event.dart';
@@ -18,6 +19,7 @@ class WatchSyncSummary {
     this.skipped = 0,
     this.deferred = 0,
     this.failed = 0,
+    this.healthBatchesSynced = 0,
   });
 
   final int ingested;
@@ -32,6 +34,9 @@ class WatchSyncSummary {
 
   final int failed;
 
+  /// Daily passive health batches uploaded to `POST /api/v1/health/sync/batch`.
+  final int healthBatchesSynced;
+
   bool get hasNewActivities => ingested > 0;
 
   WatchSyncSummary operator +(WatchSyncSummary other) => WatchSyncSummary(
@@ -40,33 +45,25 @@ class WatchSyncSummary {
     skipped: skipped + other.skipped,
     deferred: deferred + other.deferred,
     failed: failed + other.failed,
+    healthBatchesSynced: healthBatchesSynced + other.healthBatchesSynced,
   );
 }
 
-/// App-lifetime coordinator that pulls finished sessions off a paired watch and
-/// feeds them into the phone's existing activity pipeline.
-///
-/// It owns no UI state and no upload logic of its own: [WatchTransportAdapter]
-/// provides the sessions, [WatchSessionIngestionService] persists them, and the
-/// injected `onActivitiesIngested` callback (wired to the durable upload queue)
-/// takes it from there.
-///
-/// [syncPendingSessions] is single-flight, so a link-status change, a push
-/// event, and an app-resume cannot start overlapping drains. A request that
-/// arrives while a drain is running schedules one follow-up pass, so a handoff
-/// queued after the running pass read the list is still picked up. Sync passes
-/// and [discardPendingSessions] take turns on the inbox, never overlapping.
+/// App-lifetime coordinator that pulls finished sessions and daily passive
+/// health batches off a paired watch and feeds them into the phone's pipeline.
 class WatchCompanionService {
   WatchCompanionService({
     required WatchTransportAdapter transport,
     required WatchSessionIngestionService ingestionService,
     required Future<WatchSettings> Function() readSettings,
     Future<void> Function()? onActivitiesIngested,
+    Future<bool> Function(Map<String, dynamic> batch)? uploadHealthBatch,
     DiagnosticsRecorder? diagnostics,
   }) : _transport = transport,
        _ingestionService = ingestionService,
        _readSettings = readSettings,
        _onActivitiesIngested = onActivitiesIngested,
+       _uploadHealthBatch = uploadHealthBatch,
        _diagnostics = diagnostics ?? const NoopDiagnosticsRecorder() {
     _eventSubscription = _transport.events.listen(
       _handleEvent,
@@ -80,6 +77,7 @@ class WatchCompanionService {
   final WatchSessionIngestionService _ingestionService;
   final Future<WatchSettings> Function() _readSettings;
   final Future<void> Function()? _onActivitiesIngested;
+  final Future<bool> Function(Map<String, dynamic> batch)? _uploadHealthBatch;
   final DiagnosticsRecorder _diagnostics;
 
   StreamSubscription<WatchTransportEvent>? _eventSubscription;
@@ -94,27 +92,10 @@ class WatchCompanionService {
       );
   bool _disposed = false;
 
-  /// Drains every pending JSON and binary `.fit` handoff, persisting each
-  /// finished watch session as a local activity and acknowledging the ones
-  /// that reached a terminal state.
-  ///
-  /// Never throws: transport failures are reported as a breadcrumb and the
-  /// handoffs stay queued for the next pass.
-  ///
-  /// A call made while a drain is running joins it, and also schedules one
-  /// more pass once it finishes; the returned summary covers both passes.
+  /// Drains every pending JSON, `.fit`, and daily health handoff.
   Future<WatchSyncSummary> syncPendingSessions() => _syncFlight.run();
 
-  /// Acknowledges every pending JSON and binary `.fit` handoff without storing
-  /// it, so neither the phone nor the watch keeps those sessions. Used when
-  /// the user deletes the local data at sign-out.
-  ///
-  /// Runs after a sync pass in progress, so whatever that pass stored is
-  /// already in the local activities the caller deletes next. A watch out of
-  /// reach keeps its own copies until the acknowledgements reach it.
-  ///
-  /// Unlike [syncPendingSessions], a transport failure is thrown, so the
-  /// caller can report that some sessions were not discarded.
+  /// Acknowledges every pending handoff without storing it.
   Future<void> discardPendingSessions() {
     return _inboxWork.run(() async {
       final handoffs = await _transport.drainPendingHandoffs();
@@ -124,6 +105,10 @@ class WatchCompanionService {
       final fitHandoffs = await _transport.drainPendingFitHandoffs();
       for (final handoff in fitHandoffs) {
         await _transport.acknowledgeFitHandoff(handoff.sessionId);
+      }
+      final healthHandoffs = await _transport.drainPendingHealthHandoffs();
+      for (final handoff in healthHandoffs) {
+        await _transport.acknowledgeHealthHandoff(handoff.dayKey);
       }
     });
   }
@@ -135,10 +120,11 @@ class WatchCompanionService {
 
     final handoffs = await _drainHandoffs();
     final fitHandoffs = await _drainFitHandoffs();
-    final pendingCount = (handoffs?.length ?? 0) + (fitHandoffs?.length ?? 0);
-    // Nothing pending (which includes every build and platform without a
-    // watch transport): stay silent so each app resume does not add empty
-    // breadcrumbs to diagnostics and crash reports.
+    final healthHandoffs = await _drainHealthHandoffs();
+    final pendingCount =
+        (handoffs?.length ?? 0) +
+        (fitHandoffs?.length ?? 0) +
+        (healthHandoffs?.length ?? 0);
     if (pendingCount == 0) {
       return const WatchSyncSummary();
     }
@@ -170,6 +156,22 @@ class WatchCompanionService {
         }
       }
     }
+    final uploadHealth = _uploadHealthBatch;
+    if (healthHandoffs != null && uploadHealth != null) {
+      for (final healthHandoff in healthHandoffs) {
+        try {
+          final uploaded = await uploadHealth(healthHandoff.batch);
+          if (uploaded) {
+            counts.healthBatchesSynced++;
+            await _acknowledgeQuietly(
+              () => _transport.acknowledgeHealthHandoff(healthHandoff.dayKey),
+            );
+          }
+        } catch (error) {
+          _recordFailure(error);
+        }
+      }
+    }
 
     final summary = counts.toSummary();
     _diagnostics.recordBreadcrumbSync(
@@ -180,14 +182,12 @@ class WatchCompanionService {
         'skipped': summary.skipped,
         'deferred': summary.deferred,
         'failed': summary.failed,
+        'health_batches': summary.healthBatchesSynced,
       },
     );
 
     final onActivitiesIngested = _onActivitiesIngested;
     if (summary.hasNewActivities && onActivitiesIngested != null) {
-      // The upload queue owns its own retries (app resume, connectivity), so a
-      // failure here is contained rather than escaping this fire-and-forget
-      // call: the sessions are already stored locally.
       try {
         await onActivitiesIngested();
       } catch (error) {
@@ -197,12 +197,7 @@ class WatchCompanionService {
     return summary;
   }
 
-  /// Sends the settings the watch apps follow to the paired watch. Called at
-  /// launch and after the user changes them; the watch keeps the latest value,
-  /// so a watch out of range catches up when it reconnects.
-  ///
-  /// Never throws: a failure is recorded as a breadcrumb and the next call
-  /// sends the settings again.
+  /// Sends the settings the watch apps follow to the paired watch.
   Future<void> publishSettings() async {
     if (_disposed) {
       return;
@@ -217,18 +212,14 @@ class WatchCompanionService {
     }
   }
 
-  /// A failed acknowledgement is harmless: the handoff is re-delivered and
-  /// the deterministic id makes the next ingestion a duplicate.
   Future<void> _acknowledgeQuietly(Future<void> Function() acknowledge) async {
     try {
       await acknowledge();
     } catch (_) {
-      // Intentionally ignored; the session is already stored locally.
+      // Intentionally ignored; the item is already persisted or synced.
     }
   }
 
-  /// Returns `null` when the transport could not be read, so the caller can
-  /// leave every handoff queued for the next pass.
   Future<List<WatchSessionHandoff>?> _drainHandoffs() async {
     try {
       return await _transport.drainPendingHandoffs();
@@ -238,7 +229,6 @@ class WatchCompanionService {
     }
   }
 
-  /// Returns `null` when the FIT transport could not be read.
   Future<List<WatchFitHandoff>?> _drainFitHandoffs() async {
     try {
       return await _transport.drainPendingFitHandoffs();
@@ -248,8 +238,15 @@ class WatchCompanionService {
     }
   }
 
-  /// Records a sanitized breadcrumb for a contained failure: the error type
-  /// only, never coordinates or device identifiers.
+  Future<List<WatchHealthHandoff>?> _drainHealthHandoffs() async {
+    try {
+      return await _transport.drainPendingHealthHandoffs();
+    } catch (error) {
+      _recordFailure(error);
+      return null;
+    }
+  }
+
   void _recordFailure(Object error) {
     _diagnostics.recordBreadcrumbSync(
       DiagnosticsEvents.watchSyncFailed,
@@ -285,6 +282,7 @@ class _SyncCounts {
   int skipped = 0;
   int deferred = 0;
   int failed = 0;
+  int healthBatchesSynced = 0;
 
   void record(WatchIngestionOutcome outcome) {
     switch (outcome) {
@@ -309,5 +307,6 @@ class _SyncCounts {
     skipped: skipped,
     deferred: deferred,
     failed: failed,
+    healthBatchesSynced: healthBatchesSynced,
   );
 }

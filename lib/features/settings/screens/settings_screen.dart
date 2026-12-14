@@ -249,6 +249,14 @@ class _SettingsScreenState extends State<SettingsScreen> with OwnedControllers {
                         subtitle: l10n.mapTilesSettingsSubtitle,
                         destination: widget.destinations.tileServer,
                       ),
+                    if (!widget.isGuest && widget.destinations.wellness != null)
+                      _SettingsNavTile(
+                        materialIcon: Icons.favorite_outline,
+                        cupertinoIcon: CupertinoIcons.heart,
+                        title: 'Health & Wellness',
+                        subtitle: 'Steps, sleep hypnograms, resting HR, weight & water',
+                        destination: widget.destinations.wellness,
+                      ),
                     if (!widget.isGuest && widget.destinations.summary != null)
                       _SettingsNavTile(
                         materialIcon: Icons.calendar_month_outlined,

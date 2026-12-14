@@ -9,6 +9,7 @@ class WatchSettings {
     this.restingHr,
     this.directUploadUrl,
     this.directUploadApiKey,
+    this.passiveHealthEnabled = true,
   });
 
   final bool autoPauseEnabled;
@@ -29,6 +30,9 @@ class WatchSettings {
   /// Optional Endurain `activities:upload` API key for direct watch upload.
   final String? directUploadApiKey;
 
+  /// Whether 24/7 Wear OS passive steps/HR/sleep monitoring is enabled.
+  final bool passiveHealthEnabled;
+
   @override
   bool operator ==(Object other) {
     return identical(this, other) ||
@@ -38,7 +42,8 @@ class WatchSettings {
             other.maxHr == maxHr &&
             other.restingHr == restingHr &&
             other.directUploadUrl == directUploadUrl &&
-            other.directUploadApiKey == directUploadApiKey);
+            other.directUploadApiKey == directUploadApiKey &&
+            other.passiveHealthEnabled == passiveHealthEnabled);
   }
 
   @override
@@ -49,5 +54,6 @@ class WatchSettings {
     restingHr,
     directUploadUrl,
     directUploadApiKey,
+    passiveHealthEnabled,
   );
 }

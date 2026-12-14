@@ -146,6 +146,26 @@ class ApiEndpoints {
   String get garminHealthEndpoint => '$_base/garmin/health';
   String get garminUnlinkEndpoint => '$_base/garmin/unlink';
 
+  // Health & Wellness endpoints (Steps, Sleep, RHR, Weight, Water, Targets, Wear OS batch sync).
+  String get healthSyncBatchEndpoint => '$_base/health/sync/batch';
+  String get healthStepsEndpoint => '$_base/health/steps';
+  String get healthStepsChartEndpoint => '$_base/health/steps/chart';
+  String get healthSleepEndpoint => '$_base/health/sleep';
+  String healthSleepDetailEndpoint(String sleepId) =>
+      '$_base/health/sleep/${Uri.encodeComponent(sleepId)}';
+  String get healthSleepChartEndpoint => '$_base/health/sleep/chart';
+  String get healthRestingHrChartEndpoint =>
+      '$_base/health/sleep/chart/resting-heart-rate';
+  String get healthWeightEndpoint => '$_base/health/weight';
+  String healthWeightDetailEndpoint(String weightId) =>
+      '$_base/health/weight/${Uri.encodeComponent(weightId)}';
+  String get healthWeightChartEndpoint => '$_base/health/weight/chart';
+  String get healthWaterEndpoint => '$_base/health/water';
+  String healthWaterDetailEndpoint(String waterId) =>
+      '$_base/health/water/${Uri.encodeComponent(waterId)}';
+  String get healthWaterChartEndpoint => '$_base/health/water/chart';
+  String get healthTargetsEndpoint => '$_base/health/targets';
+
   /// Whether [path] is a job path on this API (the `Content-Location` a `202`
   /// names), so a server-supplied header can never steer the client's bearer
   /// token to another route.

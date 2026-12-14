@@ -12,6 +12,7 @@ class SettingsDestinations {
     this.profile,
     this.security,
     this.notifications,
+    this.wellness,
     this.summary,
     this.goals,
     this.appearance,
@@ -38,6 +39,7 @@ class SettingsDestinations {
   final WidgetBuilder? profile;
   final WidgetBuilder? security;
   final WidgetBuilder? notifications;
+  final WidgetBuilder? wellness;
   final WidgetBuilder? summary;
   final WidgetBuilder? goals;
   final WidgetBuilder? appearance;

@@ -18,6 +18,10 @@
                     android:host="*"
                     android:pathPrefix="/endurain/fit_handoff"
                     android:scheme="wear" />
+                <data
+                    android:host="*"
+                    android:pathPrefix="/endurain/health_handoff"
+                    android:scheme="wear" />
             </intent-filter>
         </service>
     </application>

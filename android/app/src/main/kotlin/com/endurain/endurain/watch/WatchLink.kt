@@ -37,6 +37,12 @@ interface WatchLink {
     /** Tells the watch it may delete its binary `.fit` copy of [sessionId]. */
     fun acknowledgeFit(sessionId: String)
 
+    /** Copies every passive daily health batch the watch published into [healthInbox]. */
+    fun pullPendingHealthHandoffs(healthInbox: HandoffFileStore) {}
+
+    /** Tells the watch the phone has synced passive health for [dayKey]. */
+    fun acknowledgeHealth(dayKey: String) {}
+
     /** Replaces the settings the watch records with; it reads them when it next connects. */
     fun publishSettings(settings: WatchSettings)
 
@@ -54,9 +60,9 @@ interface WatchLink {
 
 /**
  * The recording and companion settings the phone shares with the watch (the
- * Dart `WatchSettings`). The Wear OS app reads [autoPauseEnabled] plus the
- * optional HR zone and Home-LAN direct upload keys; [autoPauseDelaySeconds]
- * stays in the item for compatibility with earlier Wear OS builds.
+ * Dart `WatchSettings`). The Wear OS app reads [autoPauseEnabled],
+ * [passiveHealthEnabled], plus the optional HR zone and Home-LAN direct upload
+ * keys; [autoPauseDelaySeconds] stays in the item for compatibility.
  */
 data class WatchSettings(
     val autoPauseEnabled: Boolean,
@@ -65,6 +71,7 @@ data class WatchSettings(
     val restingHr: Int? = null,
     val directUploadUrl: String? = null,
     val directUploadApiKey: String? = null,
+    val passiveHealthEnabled: Boolean = true,
 )
 
 /** Maps the link state to a Dart `WatchLinkStatus` name. */
@@ -109,4 +116,12 @@ object WatchInbox {
     /** `noBackupFilesDir` keeps workout routes out of device backups. */
     fun create(context: Context): HandoffFileStore =
         HandoffFileStore(File(context.noBackupFilesDir, "watch_inbox"))
+}
+
+object WatchHealthInbox {
+    const val DIRECTORY_NAME = "watch_health_inbox"
+
+    /** `noBackupFilesDir` keeps daily watch health batches out of cloud backups. */
+    fun create(context: Context): HandoffFileStore =
+        HandoffFileStore(File(context.noBackupFilesDir, DIRECTORY_NAME))
 }

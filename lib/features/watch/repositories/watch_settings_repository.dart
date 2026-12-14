@@ -14,6 +14,7 @@ class WatchCompanionPreferences {
     this.restingHr,
     this.directUploadUrl,
     this.directUploadApiKey,
+    this.passiveHealthEnabled = true,
     this.pushedRouteIds = const <String>{},
   });
 
@@ -21,11 +22,12 @@ class WatchCompanionPreferences {
   final int? restingHr;
   final String? directUploadUrl;
   final String? directUploadApiKey;
+  final bool passiveHealthEnabled;
   final Set<String> pushedRouteIds;
 }
 
 /// Persists HR zone thresholds, optional Home-LAN direct upload credentials,
-/// and the list of GPX routes currently pushed to the paired watch.
+/// 24/7 passive health toggle, and pushed watch routes.
 class WatchSettingsRepository {
   WatchSettingsRepository({
     required AppPreferencesStore preferences,
@@ -38,6 +40,8 @@ class WatchSettingsRepository {
   static const String _directUploadUrlKey = 'endurain.watch.direct_upload_url';
   static const String _directUploadApiKeyKey =
       'endurain.watch.direct_upload_api_key';
+  static const String _passiveHealthEnabledKey =
+      'endurain.watch.passive_health_enabled';
   static const String _pushedRouteIdsKey = 'endurain.watch.pushed_route_ids';
 
   final AppPreferencesStore _preferences;
@@ -48,10 +52,12 @@ class WatchSettingsRepository {
     final restingHrRaw = await _preferences.read(key: _restingHrKey);
     final url = await _preferences.read(key: _directUploadUrlKey);
     final apiKey = await _secureStorage.read(key: _directUploadApiKeyKey);
+    final passiveRaw = await _preferences.read(key: _passiveHealthEnabledKey);
     final pushedRaw = await _preferences.read(key: _pushedRouteIdsKey);
 
     final maxHr = int.tryParse(maxHrRaw ?? '');
     final restingHr = int.tryParse(restingHrRaw ?? '');
+    final passiveEnabled = passiveRaw == null ? true : passiveRaw != 'false';
     return WatchCompanionPreferences(
       maxHr: maxHr != null && maxHr > 0 ? maxHr : null,
       restingHr: restingHr != null && restingHr > 0 ? restingHr : null,
@@ -59,6 +65,7 @@ class WatchSettingsRepository {
       directUploadApiKey: apiKey != null && apiKey.trim().isNotEmpty
           ? apiKey.trim()
           : null,
+      passiveHealthEnabled: passiveEnabled,
       pushedRouteIds: _decodeRouteIds(pushedRaw),
     );
   }
@@ -68,11 +75,16 @@ class WatchSettingsRepository {
     int? restingHr,
     String? directUploadUrl,
     String? directUploadApiKey,
+    bool passiveHealthEnabled = true,
   }) async {
     await _preferences.writeOrDelete(key: _maxHrKey, value: maxHr?.toString());
     await _preferences.writeOrDelete(
       key: _restingHrKey,
       value: restingHr?.toString(),
+    );
+    await _preferences.write(
+      key: _passiveHealthEnabledKey,
+      value: passiveHealthEnabled ? 'true' : 'false',
     );
     final trimmedUrl = directUploadUrl?.trim();
     await _preferences.writeOrDelete(

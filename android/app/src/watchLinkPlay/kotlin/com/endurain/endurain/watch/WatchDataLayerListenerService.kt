@@ -18,6 +18,7 @@ class WatchDataLayerListenerService : WearableListenerService() {
     override fun onDataChanged(dataEvents: DataEventBuffer) {
         val inbox = WatchInbox.create(applicationContext)
         val fitInbox = WatchFitInbox.create(applicationContext)
+        val healthInbox = WatchHealthInbox.create(applicationContext)
         var received = false
         for (event in dataEvents) {
             val path = event.dataItem.uri.path
@@ -40,6 +41,17 @@ class WatchDataLayerListenerService : WearableListenerService() {
                             received = true
                         }
                     DataEvent.TYPE_DELETED -> deleteAcknowledgement(WatchProtocol.fitAckPath(fitSessionId))
+                }
+                continue
+            }
+            val healthDayKey = WatchProtocol.dayKeyFromHealthHandoffPath(path)
+            if (healthDayKey != null) {
+                when (event.type) {
+                    DataEvent.TYPE_CHANGED ->
+                        if (DataLayerWatchLink.storeHealthHandoff(applicationContext, event.dataItem, healthInbox)) {
+                            received = true
+                        }
+                    DataEvent.TYPE_DELETED -> deleteAcknowledgement(WatchProtocol.healthAckPath(healthDayKey))
                 }
             }
         }

@@ -41,6 +41,17 @@ interface PhoneDataLayer {
     /** Session ids of `/endurain/fit_ack/<hex>` items left by the phone. */
     suspend fun acknowledgedFitSessionIds(): List<String> = emptyList()
 
+    /** Publishes one daily passive health batch JSON at `/endurain/health_handoff/<hex>`. */
+    suspend fun publishHealthHandoff(
+        dayKey: String,
+        jsonBytes: ByteArray,
+    ) {}
+
+    suspend fun deleteHealthHandoff(dayKey: String) {}
+
+    /** Day keys of `/endurain/health_ack/<hex>` items left by the phone. */
+    suspend fun acknowledgedHealthDayKeys(): List<String> = emptyList()
+
     /** Full settings payload from `/endurain/settings`. */
     suspend fun watchSettings(): SyncedWatchSettings? =
         autoPauseEnabled()?.let { SyncedWatchSettings(autoPauseEnabled = it) }
@@ -69,7 +80,20 @@ fun DataMap.readWatchSettings(): SyncedWatchSettings? {
     val restingHr = if (containsKey(WatchProtocol.KEY_RESTING_HR)) getInt(WatchProtocol.KEY_RESTING_HR) else null
     val directUrl = getString(WatchProtocol.KEY_DIRECT_UPLOAD_URL)?.takeIf { it.isNotBlank() }
     val directApiKey = getString(WatchProtocol.KEY_DIRECT_UPLOAD_API_KEY)?.takeIf { it.isNotBlank() }
-    if (autoPause == null && maxHr == null && restingHr == null && directUrl == null && directApiKey == null) {
+    val passiveHealth =
+        if (containsKey(WatchProtocol.KEY_PASSIVE_HEALTH_ENABLED)) {
+            getBoolean(WatchProtocol.KEY_PASSIVE_HEALTH_ENABLED)
+        } else {
+            null
+        }
+    if (
+        autoPause == null &&
+        maxHr == null &&
+        restingHr == null &&
+        directUrl == null &&
+        directApiKey == null &&
+        passiveHealth == null
+    ) {
         return null
     }
     return SyncedWatchSettings(
@@ -78,6 +102,7 @@ fun DataMap.readWatchSettings(): SyncedWatchSettings? {
         restingHr = restingHr,
         directUploadUrl = directUrl,
         directUploadApiKey = directApiKey,
+        passiveHealthEnabled = passiveHealth,
     )
 }
 
@@ -124,6 +149,25 @@ class WearablePhoneDataLayer(context: Context) : PhoneDataLayer {
         dataClient.deleteDataItems(WatchProtocol.dataLayerUri(WatchProtocol.fitHandoffPath(sessionId))).await()
     }
 
+    override suspend fun publishHealthHandoff(
+        dayKey: String,
+        jsonBytes: ByteArray,
+    ) {
+        val request =
+            PutDataMapRequest.create(WatchProtocol.healthHandoffPath(dayKey)).apply {
+                dataMap.putInt(WatchProtocol.KEY_VERSION, WatchProtocol.PAYLOAD_VERSION)
+                dataMap.putString(WatchProtocol.KEY_HEALTH_DAY, dayKey)
+                // Always include a fresh timestamp so re-syncing the same day pushes a DataEvent.
+                dataMap.putLong("updated_at_ms", System.currentTimeMillis())
+                dataMap.putAsset(WatchProtocol.HEALTH_ASSET_KEY, Asset.createFromBytes(jsonBytes))
+            }
+        dataClient.putDataItem(request.asPutDataRequest().setUrgent()).await()
+    }
+
+    override suspend fun deleteHealthHandoff(dayKey: String) {
+        dataClient.deleteDataItems(WatchProtocol.dataLayerUri(WatchProtocol.healthHandoffPath(dayKey))).await()
+    }
+
     override suspend fun autoPauseEnabled(): Boolean? = watchSettings()?.autoPauseEnabled
 
     override suspend fun watchSettings(): SyncedWatchSettings? {
@@ -151,6 +195,16 @@ class WearablePhoneDataLayer(context: Context) : PhoneDataLayer {
         val buffer = dataClient.getDataItems(uri, DataClient.FILTER_PREFIX).await()
         return try {
             buffer.mapNotNull { WatchProtocol.sessionIdFromFitAckPath(it.uri.path) }
+        } finally {
+            buffer.release()
+        }
+    }
+
+    override suspend fun acknowledgedHealthDayKeys(): List<String> {
+        val uri = WatchProtocol.dataLayerUri(WatchProtocol.HEALTH_ACK_PATH_PREFIX)
+        val buffer = dataClient.getDataItems(uri, DataClient.FILTER_PREFIX).await()
+        return try {
+            buffer.mapNotNull { WatchProtocol.dayKeyFromHealthAckPath(it.uri.path) }
         } finally {
             buffer.release()
         }

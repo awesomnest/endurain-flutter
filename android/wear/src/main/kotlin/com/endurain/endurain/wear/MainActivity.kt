@@ -30,7 +30,7 @@ data class AmbientState(
     val updateCount: Int = 0,
 )
 
-private enum class IdleDestination { START, HISTORY, SENSORS }
+private enum class IdleDestination { START, HEALTH, HISTORY, SENSORS }
 
 class MainActivity : ComponentActivity() {
     private val ambient = MutableStateFlow(AmbientState())
@@ -119,6 +119,8 @@ private fun EndurainWearScreen(
     val routes by app.routeStore.routes.collectAsStateWithLifecycle()
     val selectedRouteId by app.selectedRouteId.collectAsStateWithLifecycle()
     val quickLaunch by quickLaunchState.collectAsStateWithLifecycle()
+    val healthSnapshot by app.passiveHealthStore.snapshot.collectAsStateWithLifecycle()
+    val healthStatus by app.passiveHealthManager.status.collectAsStateWithLifecycle()
     var destination by remember { mutableStateOf(IdleDestination.START) }
 
     val error = state.errorMessage
@@ -128,6 +130,15 @@ private fun EndurainWearScreen(
             when (val phase = state.phase) {
                 WorkoutPhase.Idle, WorkoutPhase.Starting ->
                     when (destination) {
+                        IdleDestination.HEALTH ->
+                            WatchHealthScreen(
+                                snapshot = healthSnapshot,
+                                status = healthStatus,
+                                onToggleEnabled = app.passiveHealthManager::setEnabled,
+                                onPermissionsResult = app.passiveHealthManager::refreshPermissionsAndRegister,
+                                onSyncNow = { app.passiveHealthManager.syncPending(flushSensors = true) },
+                                onBack = { destination = IdleDestination.START },
+                            )
                         IdleDestination.HISTORY ->
                             HistoryScreen(
                                 entries = historyEntries,
@@ -150,6 +161,8 @@ private fun EndurainWearScreen(
                                 countdownSeconds = countdownSeconds,
                                 onStartSport = recorder::start,
                                 onCycleCountdown = recorder::cycleCountdown,
+                                onOpenHealth = { destination = IdleDestination.HEALTH },
+                                todaySteps = healthSnapshot.todaySteps,
                                 onOpenHistory = { destination = IdleDestination.HISTORY },
                                 onOpenSensors = { destination = IdleDestination.SENSORS },
                                 routes = routes,

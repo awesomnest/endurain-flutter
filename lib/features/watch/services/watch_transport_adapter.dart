@@ -1,4 +1,5 @@
 import 'package:endurain/features/watch/models/watch_fit_handoff.dart';
+import 'package:endurain/features/watch/models/watch_health_handoff.dart';
 import 'package:endurain/features/watch/models/watch_link_status.dart';
 import 'package:endurain/features/watch/models/watch_session_handoff.dart';
 import 'package:endurain/features/watch/models/watch_settings.dart';
@@ -10,11 +11,9 @@ import 'package:endurain/features/watch/models/watch_transport_event.dart';
 /// - Implementations MUST NOT throw for an unsupported or unavailable
 ///   platform: return [WatchLinkStatus.unsupported] and an empty handoff list
 ///   instead, so callers never need a platform check.
-/// - [drainPendingHandoffs] and [drainPendingFitHandoffs] are *reads*: the
-///   native side keeps a handoff queued until [acknowledgeHandoff] or
-///   [acknowledgeFitHandoff] confirms the phone persisted it. This makes the
-///   transfer resumable — a crash between drain and persist re-delivers the
-///   session rather than losing it.
+/// - [drainPendingHandoffs], [drainPendingFitHandoffs], and
+///   [drainPendingHealthHandoffs] are *reads*: the native side keeps a handoff
+///   queued until acknowledged.
 /// - Implementations MUST NEVER log coordinates or device identifiers.
 abstract class WatchTransportAdapter {
   /// Push notifications from the native transport (link changes, pending
@@ -39,6 +38,13 @@ abstract class WatchTransportAdapter {
   /// Confirms that binary `.fit` session [sessionId] is durably stored on the
   /// phone, allowing the native side (and in turn the watch) to drop its copy.
   Future<void> acknowledgeFitHandoff(String sessionId);
+
+  /// Returns every daily passive health batch queued from the watch.
+  Future<List<WatchHealthHandoff>> drainPendingHealthHandoffs() async =>
+      const <WatchHealthHandoff>[];
+
+  /// Confirms that passive health data for [dayKey] has been synced.
+  Future<void> acknowledgeHealthHandoff(String dayKey) async {}
 
   /// Sends [settings] to the paired watch, which keeps the latest and applies
   /// them to the next workout it records.
@@ -83,6 +89,13 @@ class UnsupportedWatchTransport implements WatchTransportAdapter {
 
   @override
   Future<void> acknowledgeFitHandoff(String sessionId) async {}
+
+  @override
+  Future<List<WatchHealthHandoff>> drainPendingHealthHandoffs() async =>
+      const <WatchHealthHandoff>[];
+
+  @override
+  Future<void> acknowledgeHealthHandoff(String dayKey) async {}
 
   @override
   Future<void> publishSettings(WatchSettings settings) async {}

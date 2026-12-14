@@ -41,6 +41,7 @@ class AnalyticsScreen extends StatefulWidget {
     this.urlLauncher = const UrlLauncherService(),
     this.onOpenSummary,
     this.onOpenGoals,
+    this.onOpenWellness,
   }) : assert(
          controller != null || createController != null,
          'Pass a controller or a factory for one.',
@@ -68,6 +69,9 @@ class AnalyticsScreen extends StatefulWidget {
 
   /// Optional callback opening the Goals management & progress screen.
   final VoidCallback? onOpenGoals;
+
+  /// Optional callback opening the Health & Wellness dashboard.
+  final VoidCallback? onOpenWellness;
 
   @override
   State<AnalyticsScreen> createState() => _AnalyticsScreenState();
@@ -317,6 +321,18 @@ class _AnalyticsScreenState extends State<AnalyticsScreen>
           spacing: UIConstants.paddingCompact,
           runSpacing: UIConstants.paddingSmall,
           children: [
+            if (widget.onOpenWellness != null)
+              AdaptiveButton(
+                key: const ValueKey<String>('analytics-wellness-button'),
+                label: 'Health',
+                variant: AdaptiveButtonVariant.secondary,
+                icon: const AdaptiveIcon(
+                  materialIcon: Icons.favorite_outline,
+                  cupertinoIcon: CupertinoIcons.heart,
+                  size: 16,
+                ),
+                onPressed: widget.onOpenWellness,
+              ),
             if (widget.onOpenSummary != null)
               AdaptiveButton(
                 key: const ValueKey<String>('analytics-summary-button'),

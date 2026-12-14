@@ -92,4 +92,20 @@
     <string name="route_remaining">Left: %1$s</string>
     <string name="route_waiting_gps">Waiting for GPS…</string>
     <string name="summary_uploaded_wifi">Uploaded directly to tadej over Wi-Fi.</string>
+    <string name="health_title">Health</string>
+    <string name="health_button_steps">Health · %1$,d steps</string>
+    <string name="health_permission_rationale">Allow activity &amp; heart rate sensors for 24/7 steps and sleep.</string>
+    <string name="health_grant_sensors">Allow sensors</string>
+    <string name="health_steps_value">Steps today: %1$s</string>
+    <string name="health_active_summary">%1$d kcal · %2$s km</string>
+    <string name="health_sleep_rhr">Sleep: %1$s · RHR: %2$s</string>
+    <string name="health_latest_hr">Latest HR: %1$d bpm</string>
+    <string name="health_bpm_short">%1$d bpm</string>
+    <string name="health_none">--</string>
+    <string name="health_tracking_on">24/7 Tracking: On</string>
+    <string name="health_tracking_off">24/7 Tracking: Off</string>
+    <string name="health_sync_now">Sync now</string>
+    <string name="health_syncing">Syncing…</string>
+    <string name="health_pending_days">Waiting to sync: %1$d day(s)</string>
+    <string name="health_synced">Synced to tadej</string>
 </resources>

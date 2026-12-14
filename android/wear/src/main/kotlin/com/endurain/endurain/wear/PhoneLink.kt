@@ -36,6 +36,8 @@ class PhoneLink(
     val historyStore: WorkoutHistoryStore? = null,
     private val directUploader: DirectWifiUploader? = null,
     private val routeStore: WatchRouteStore? = null,
+    private val passiveHealthStore: PassiveHealthStore? = null,
+    private val onSettingsSynced: (() -> Unit)? = null,
 ) : HandoffSink, FitHandoffSink {
     constructor(
         context: Context,
@@ -43,6 +45,8 @@ class PhoneLink(
         historyStore: WorkoutHistoryStore,
         directUploader: DirectWifiUploader,
         routeStore: WatchRouteStore,
+        passiveHealthStore: PassiveHealthStore? = null,
+        onSettingsSynced: (() -> Unit)? = null,
     ) : this(
         // noBackupFilesDir keeps workout routes out of device backups.
         outbox = HandoffFileStore(File(context.applicationContext.noBackupFilesDir, "watch_outbox")),
@@ -54,6 +58,8 @@ class PhoneLink(
         historyStore = historyStore,
         directUploader = directUploader,
         routeStore = routeStore,
+        passiveHealthStore = passiveHealthStore,
+        onSettingsSynced = onSettingsSynced,
     )
 
     private val waiting = MutableStateFlow(0)
@@ -75,6 +81,11 @@ class PhoneLink(
         scope.launch { deliverFit(entry, fitBytes) }
     }
 
+    /** Publishes a daily passive health JSON batch to `/endurain/health_handoff/<hex>`. */
+    suspend fun publishHealthHandoff(dayKey: String, jsonBytes: ByteArray) {
+        dataLayer.publishHealthHandoff(dayKey, jsonBytes)
+    }
+
     /** Retries delivery of a pending or failed workout from [historyStore]. */
     fun retryHistoryEntry(sessionId: String) {
         scope.launch {
@@ -94,15 +105,19 @@ class PhoneLink(
 
     /**
      * Reconciles with the phone at launch: syncs settings and routes, drops
-     * acknowledged legacy and FIT workouts, prunes expired items, and retries
-     * pending uploads.
+     * acknowledged legacy, FIT, and health items, prunes expired items, and
+     * retries pending uploads.
      */
     fun republishPending() {
         scope.launch {
-            readWatchSettings()?.let(settingsStore::saveSyncedSettings)
+            readWatchSettings()?.let {
+                settingsStore.saveSyncedSettings(it)
+                onSettingsSynced?.invoke()
+            }
             pullSyncedRoutes()
             readAcknowledgedSessions().forEach { acknowledged(it) }
             readAcknowledgedFitSessions().forEach { fitAcknowledged(it) }
+            readAcknowledgedHealthDays().forEach { healthAcknowledged(it) }
             val cutoff = nowMillis() - RETENTION_MILLIS
             outbox.pruneSavedBefore(cutoff).forEach { deleteHandoffItem(it) }
             historyStore?.pruneOlderThan(cutoff)?.forEach { deleteFitHandoffItem(it) }
@@ -135,6 +150,12 @@ class PhoneLink(
         historyStore?.updateStatus(sessionId, WorkoutSyncStatus.SYNCED_PHONE, lastError = null)
         refreshWaitingCount()
         scope.launch { deleteFitHandoffItem(sessionId) }
+    }
+
+    /** The phone synced passive health [dayKey]: mark SYNCED_PHONE and drop the Data Layer item. */
+    fun healthAcknowledged(dayKey: String) {
+        passiveHealthStore?.markDayAcknowledged(dayKey)
+        scope.launch { deleteHealthHandoffItem(dayKey) }
     }
 
     private suspend fun deliverFit(
@@ -224,6 +245,16 @@ class PhoneLink(
             emptyList()
         }
 
+    private suspend fun readAcknowledgedHealthDays(): List<String> =
+        try {
+            dataLayer.acknowledgedHealthDayKeys()
+        } catch (error: CancellationException) {
+            throw error
+        } catch (error: Exception) {
+            Log.w(TAG, "Could not read health acknowledgements", error)
+            emptyList()
+        }
+
     private suspend fun deleteHandoffItem(sessionId: String) {
         try {
             dataLayer.deleteHandoff(sessionId)
@@ -241,6 +272,16 @@ class PhoneLink(
             throw error
         } catch (error: Exception) {
             Log.w(TAG, "Could not delete a delivered FIT workout item", error)
+        }
+    }
+
+    private suspend fun deleteHealthHandoffItem(dayKey: String) {
+        try {
+            dataLayer.deleteHealthHandoff(dayKey)
+        } catch (error: CancellationException) {
+            throw error
+        } catch (error: Exception) {
+            Log.w(TAG, "Could not delete a delivered health handoff item", error)
         }
     }
 

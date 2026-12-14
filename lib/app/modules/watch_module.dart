@@ -20,13 +20,16 @@ class WatchModule {
     required AppInfrastructure infra,
     required ActivityModule activity,
     Future<({int maxHr, int restingHr})?> Function()? fetchServerHrZones,
+    Future<bool> Function(Map<String, dynamic> batch)? uploadHealthBatch,
   }) : _infra = infra,
        _activity = activity,
-       _fetchServerHrZones = fetchServerHrZones;
+       _fetchServerHrZones = fetchServerHrZones,
+       _uploadHealthBatch = uploadHealthBatch;
 
   final AppInfrastructure _infra;
   final ActivityModule _activity;
   final Future<({int maxHr, int restingHr})?> Function()? _fetchServerHrZones;
+  final Future<bool> Function(Map<String, dynamic> batch)? _uploadHealthBatch;
 
   late final WatchTransportAdapter _transport = createTransportAdapter();
 
@@ -61,6 +64,7 @@ class WatchModule {
     ingestionService: ingestion,
     readSettings: _readSettings,
     onActivitiesIngested: _activity.uploadQueue.drain,
+    uploadHealthBatch: _uploadHealthBatch,
     diagnostics: _infra.diagnostics,
   );
 
@@ -90,6 +94,7 @@ class WatchModule {
       restingHr: prefs.restingHr,
       directUploadUrl: prefs.directUploadUrl,
       directUploadApiKey: prefs.directUploadApiKey,
+      passiveHealthEnabled: prefs.passiveHealthEnabled,
     );
   }
 

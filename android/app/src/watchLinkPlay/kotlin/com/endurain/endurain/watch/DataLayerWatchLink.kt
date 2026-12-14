@@ -108,12 +108,31 @@ class DataLayerWatchLink(private val context: Context) : WatchLink {
         await(dataClient.putDataItem(request.asPutDataRequest().setUrgent()))
     }
 
+    override fun pullPendingHealthHandoffs(healthInbox: HandoffFileStore) {
+        for (item in items(WatchProtocol.HEALTH_HANDOFF_PATH_PREFIX)) {
+            val dayKey = WatchProtocol.dayKeyFromHealthHandoffPath(item.uri.path) ?: continue
+            if (healthInbox.entry(dayKey) != null) continue
+            storeHealthHandoff(context, item, healthInbox)
+        }
+    }
+
+    override fun acknowledgeHealth(dayKey: String) {
+        val request =
+            PutDataMapRequest.create(WatchProtocol.healthAckPath(dayKey)).apply {
+                dataMap.putString(WatchProtocol.KEY_HEALTH_DAY, dayKey)
+                dataMap.putLong("acked_at_ms", System.currentTimeMillis())
+                dataMap.putInt(WatchProtocol.KEY_VERSION, WatchProtocol.PAYLOAD_VERSION)
+            }
+        await(dataClient.putDataItem(request.asPutDataRequest().setUrgent()))
+    }
+
     override fun publishSettings(settings: WatchSettings) {
         val request =
             PutDataMapRequest.create(WatchProtocol.SETTINGS_PATH).apply {
                 dataMap.putInt(WatchProtocol.KEY_VERSION, WatchProtocol.PAYLOAD_VERSION)
                 dataMap.putBoolean(WatchProtocol.KEY_AUTO_PAUSE_ENABLED, settings.autoPauseEnabled)
                 dataMap.putInt(WatchProtocol.KEY_AUTO_PAUSE_DELAY_SECONDS, settings.autoPauseDelaySeconds)
+                dataMap.putBoolean(WatchProtocol.KEY_PASSIVE_HEALTH_ENABLED, settings.passiveHealthEnabled)
                 settings.maxHr?.let { dataMap.putInt(WatchProtocol.KEY_MAX_HR, it) }
                 settings.restingHr?.let { dataMap.putInt(WatchProtocol.KEY_RESTING_HR, it) }
                 settings.directUploadUrl?.takeIf { it.isNotBlank() }?.let {
@@ -247,6 +266,33 @@ class DataLayerWatchLink(private val context: Context) : WatchLink {
                 true
             } catch (error: Exception) {
                 Log.w(TAG, "Could not store a FIT session from the watch", error)
+                false
+            }
+        }
+
+        /**
+         * Downloads the JSON asset of a daily passive health handoff [item] into [healthInbox].
+         */
+        fun storeHealthHandoff(context: Context, item: DataItem, healthInbox: HandoffFileStore): Boolean {
+            val dayKey = WatchProtocol.dayKeyFromHealthHandoffPath(item.uri.path) ?: return false
+            val dataMap = DataMapItem.fromDataItem(item).dataMap
+            val version = if (dataMap.containsKey(WatchProtocol.KEY_VERSION)) dataMap.getInt(WatchProtocol.KEY_VERSION) else null
+            if (!WatchProtocol.isSupportedVersion(version)) {
+                Log.w(TAG, "Ignoring a health handoff with unsupported version $version")
+                return false
+            }
+            val asset = dataMap.getAsset(WatchProtocol.HEALTH_ASSET_KEY) ?: return false
+            return try {
+                val response = await(Wearable.getDataClient(context).getFdForAsset(asset))
+                val bytes = response.inputStream.use { WatchProtocol.readCapped(it) }
+                if (bytes == null || bytes.isEmpty()) {
+                    Log.w(TAG, "Dropping an empty or oversize health handoff for $dayKey")
+                    return false
+                }
+                healthInbox.save(bytes, dayKey)
+                true
+            } catch (error: Exception) {
+                Log.w(TAG, "Could not store a health handoff from the watch", error)
                 false
             }
         }

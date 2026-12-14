@@ -10,11 +10,13 @@ data class SyncedWatchSettings(
     val restingHr: Int? = null,
     val directUploadUrl: String? = null,
     val directUploadApiKey: String? = null,
+    val passiveHealthEnabled: Boolean? = null,
 )
 
 /**
  * Where the watch keeps settings synced from the phone: auto-pause, HR zone
- * thresholds (`maxHr`/`restingHr`), and optional direct Wi-Fi upload settings.
+ * thresholds (`maxHr`/`restingHr`), optional direct Wi-Fi upload settings,
+ * and 24/7 passive health tracking.
  */
 interface WatchSettingsStore {
     /** Whether the phone has auto-pause on, or null while it never published its settings. */
@@ -30,8 +32,13 @@ interface WatchSettingsStore {
 
     fun directUploadApiKey(): String? = null
 
+    fun passiveHealthEnabled(): Boolean = true
+
+    fun savePassiveHealthEnabled(enabled: Boolean) {}
+
     fun saveSyncedSettings(settings: SyncedWatchSettings) {
         settings.autoPauseEnabled?.let(::saveAutoPauseEnabled)
+        settings.passiveHealthEnabled?.let(::savePassiveHealthEnabled)
     }
 }
 
@@ -65,6 +72,13 @@ class WatchSettingsPreferences(context: Context) : WatchSettingsStore {
     override fun directUploadApiKey(): String? =
         preferences.getString(KEY_DIRECT_UPLOAD_API_KEY, null)?.takeIf { it.isNotBlank() }
 
+    override fun passiveHealthEnabled(): Boolean =
+        preferences.getBoolean(KEY_PASSIVE_HEALTH_ENABLED, true)
+
+    override fun savePassiveHealthEnabled(enabled: Boolean) {
+        preferences.edit { putBoolean(KEY_PASSIVE_HEALTH_ENABLED, enabled) }
+    }
+
     override fun saveSyncedSettings(settings: SyncedWatchSettings) {
         preferences.edit {
             settings.autoPauseEnabled?.let { putBoolean(KEY_AUTO_PAUSE_ENABLED, it) }
@@ -74,6 +88,7 @@ class WatchSettingsPreferences(context: Context) : WatchSettingsStore {
             if (url != null) putString(KEY_DIRECT_UPLOAD_URL, url) else remove(KEY_DIRECT_UPLOAD_URL)
             val key = settings.directUploadApiKey?.takeIf { it.isNotBlank() }
             if (key != null) putString(KEY_DIRECT_UPLOAD_API_KEY, key) else remove(KEY_DIRECT_UPLOAD_API_KEY)
+            settings.passiveHealthEnabled?.let { putBoolean(KEY_PASSIVE_HEALTH_ENABLED, it) }
         }
     }
 
@@ -84,5 +99,6 @@ class WatchSettingsPreferences(context: Context) : WatchSettingsStore {
         const val KEY_RESTING_HR = "resting_hr"
         const val KEY_DIRECT_UPLOAD_URL = "direct_upload_url"
         const val KEY_DIRECT_UPLOAD_API_KEY = "direct_upload_api_key"
+        const val KEY_PASSIVE_HEALTH_ENABLED = "passive_health_enabled"
     }
 }

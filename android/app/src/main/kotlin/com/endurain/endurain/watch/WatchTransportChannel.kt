@@ -32,6 +32,8 @@ class WatchTransportChannel(
     private val executor: ExecutorService = Executors.newSingleThreadExecutor(),
     private val fitInbox: WatchFitInbox =
         WatchFitInbox(File(inbox.directory.parentFile ?: inbox.directory, WatchFitInbox.DIRECTORY_NAME)),
+    private val healthInbox: HandoffFileStore =
+        HandoffFileStore(File(inbox.directory.parentFile ?: inbox.directory, WatchHealthInbox.DIRECTORY_NAME)),
 ) : MethodChannel.MethodCallHandler, EventChannel.StreamHandler {
     private val mainHandler = Handler(Looper.getMainLooper())
     private var methodChannel: MethodChannel? = null
@@ -75,6 +77,8 @@ class WatchTransportChannel(
             "acknowledgeHandoff" -> handleAcknowledgeHandoff(call, result)
             "drainFitHandoffs" -> handleDrainFitHandoffs(result)
             "acknowledgeFitHandoff" -> handleAcknowledgeFitHandoff(call, result)
+            "drainHealthHandoffs" -> handleDrainHealthHandoffs(result)
+            "acknowledgeHealthHandoff" -> handleAcknowledgeHealthHandoff(call, result)
             "publishSettings" -> handlePublishSettings(call, result)
             "pushRoute" -> handlePushRoute(call, result)
             "deleteRoute" -> handleDeleteRoute(call, result)
@@ -141,6 +145,36 @@ class WatchTransportChannel(
         }
     }
 
+    private fun handleDrainHealthHandoffs(result: MethodChannel.Result) {
+        executor.execute {
+            val handoffs =
+                try {
+                    link.pullPendingHealthHandoffs(healthInbox)
+                    readHealthInbox(healthInbox)
+                } catch (error: Exception) {
+                    Log.w(TAG, "Could not read the watch health inbox", error)
+                    mainHandler.post {
+                        result.error(ERROR_STORE_READ_FAILED, "Could not read the watch health inbox", null)
+                    }
+                    return@execute
+                }
+            mainHandler.post { result.success(handoffs) }
+        }
+    }
+
+    private fun handleAcknowledgeHealthHandoff(call: MethodCall, result: MethodChannel.Result) {
+        val dayKey = call.argument<String>("dayKey")
+        if (dayKey.isNullOrEmpty()) {
+            result.error(ERROR_INVALID_ARGUMENTS, "Missing dayKey", null)
+            return
+        }
+        runInBackground(result) {
+            healthInbox.remove(dayKey)
+            link.acknowledgeHealth(dayKey)
+            null
+        }
+    }
+
     private fun handlePublishSettings(call: MethodCall, result: MethodChannel.Result) {
         val enabled = call.argument<Any>(WatchProtocol.KEY_AUTO_PAUSE_ENABLED) as? Boolean
         val delaySeconds = (call.argument<Any>(WatchProtocol.KEY_AUTO_PAUSE_DELAY_SECONDS) as? Number)?.toInt()
@@ -166,6 +200,12 @@ class WatchTransportChannel(
             result.error(ERROR_INVALID_ARGUMENTS, "Malformed direct upload settings", null)
             return
         }
+        val passiveHealthRaw = call.argument<Any>(WatchProtocol.KEY_PASSIVE_HEALTH_ENABLED)
+        if (passiveHealthRaw != null && passiveHealthRaw !is Boolean) {
+            result.error(ERROR_INVALID_ARGUMENTS, "Malformed passive health setting", null)
+            return
+        }
+        val passiveHealthEnabled = (passiveHealthRaw as? Boolean) ?: true
         val directUploadUrl = (directUploadUrlRaw as? String)?.trim()?.takeIf { it.isNotEmpty() }
         val directUploadApiKey = (directUploadApiKeyRaw as? String)?.trim()?.takeIf { it.isNotEmpty() }
         runInBackground(result) {
@@ -177,6 +217,7 @@ class WatchTransportChannel(
                     restingHr = restingHr,
                     directUploadUrl = directUploadUrl,
                     directUploadApiKey = directUploadApiKey,
+                    passiveHealthEnabled = passiveHealthEnabled,
                 ),
             )
             null
@@ -237,7 +278,10 @@ class WatchTransportChannel(
         }
         executor.execute {
             val status = link.linkStatus()
-            val hasPending = inbox.entries().isNotEmpty() || fitInbox.entries().isNotEmpty()
+            val hasPending =
+                inbox.entries().isNotEmpty() ||
+                    fitInbox.entries().isNotEmpty() ||
+                    healthInbox.entries().isNotEmpty()
             mainHandler.post {
                 send(mapOf("type" to "linkStatusChanged", "linkStatus" to status))
                 if (hasPending) send(mapOf("type" to "handoffAvailable"))
@@ -280,6 +324,8 @@ class WatchTransportChannel(
                 "acknowledgeHandoff",
                 "drainFitHandoffs",
                 "acknowledgeFitHandoff",
+                "drainHealthHandoffs",
+                "acknowledgeHealthHandoff",
                 "publishSettings",
                 "pushRoute",
                 "deleteRoute",
@@ -294,6 +340,21 @@ class WatchTransportChannel(
             inbox.entries().mapNotNull { entry ->
                 try {
                     toMap(JSONObject(entry.file.readText()))
+                } catch (_: JSONException) {
+                    null
+                } catch (_: java.io.IOException) {
+                    null
+                }
+            }
+
+        /** Every readable daily passive health batch in [healthInbox] paired with its `dayKey`. */
+        fun readHealthInbox(healthInbox: HandoffFileStore): List<Map<String, Any?>> =
+            healthInbox.entries().mapNotNull { entry ->
+                try {
+                    mapOf(
+                        "dayKey" to entry.sessionId,
+                        "batch" to toMap(JSONObject(entry.file.readText())),
+                    )
                 } catch (_: JSONException) {
                     null
                 } catch (_: java.io.IOException) {

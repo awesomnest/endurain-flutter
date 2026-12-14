@@ -15,10 +15,12 @@ import 'package:endurain/features/security/controllers/security_controller.dart'
 import 'package:endurain/features/security/services/security_service.dart';
 import 'package:endurain/features/summary/controllers/summary_controller.dart';
 import 'package:endurain/features/summary/services/summary_service.dart';
+import 'package:endurain/features/wellness/controllers/wellness_controller.dart';
+import 'package:endurain/features/wellness/services/wellness_service.dart';
 
 /// Wires the Account, Training Summary, Goals, Notifications, Profile,
-/// Security, Bulk Import, and Connected Services (Wahoo/Strava/Garmin)
-/// features against the shared authenticated API client.
+/// Security, Bulk Import, Connected Services, and Health & Wellness features
+/// against the shared authenticated API client.
 class AccountModule {
   AccountModule({
     required AppInfrastructure infra,
@@ -69,6 +71,11 @@ class AccountModule {
     readServerOrigin: _auth.session.getAuthenticatedOrigin,
   );
 
+  late final WellnessService wellnessService = WellnessService(
+    apiClient: _auth.apiClient,
+    endpoints: _infra.endpoints,
+  );
+
   GoalsController createGoalsController() {
     return GoalsController(service: goalsService);
   }
@@ -101,6 +108,15 @@ class AccountModule {
       service: integrationsService,
       appLinks: _infra.appLinks,
       urlLauncher: _infra.urlLauncher,
+    );
+  }
+
+  WellnessController createWellnessController({
+    Future<void> Function()? onSyncWatch,
+  }) {
+    return WellnessController(
+      service: wellnessService,
+      onSyncWatch: onSyncWatch,
     );
   }
 

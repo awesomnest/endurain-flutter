@@ -34,6 +34,18 @@ class EndurainWearApplication : Application() {
     lateinit var routeStore: WatchRouteStore
         private set
 
+    /** 30-day local store for 24/7 passive steps, HR, and sleep tracking. */
+    lateinit var passiveHealthStore: PassiveHealthStore
+        private set
+
+    /** Direct Wi-Fi batch health uploader when configured in phone settings. */
+    lateinit var directHealthUploader: DirectWifiHealthUploader
+        private set
+
+    /** Coordinator for Wear OS Health Services 24/7 passive monitoring & sync. */
+    lateinit var passiveHealthManager: PassiveHealthManager
+        private set
+
     /** Currently selected breadcrumb route id for the next outdoor workout. */
     val selectedRouteId = MutableStateFlow<String?>(null)
 
@@ -44,8 +56,31 @@ class EndurainWearApplication : Application() {
         historyStore = WorkoutHistoryStore(File(noBackupFilesDir, "fit_history"))
         directUploader = DirectWifiUploader(this, phoneSettings)
         routeStore = WatchRouteStore(File(noBackupFilesDir, "watch_routes"))
+        passiveHealthStore = PassiveHealthStore(File(noBackupFilesDir, PassiveHealthStore.DIRECTORY_NAME))
+        directHealthUploader = DirectWifiHealthUploader(this, phoneSettings)
         bleSensors = BleSensorManager(this)
-        phoneLink = PhoneLink(this, phoneSettings, historyStore, directUploader, routeStore)
+        phoneLink =
+            PhoneLink(
+                context = this,
+                settingsStore = phoneSettings,
+                historyStore = historyStore,
+                directUploader = directUploader,
+                routeStore = routeStore,
+                passiveHealthStore = passiveHealthStore,
+                onSettingsSynced = {
+                    if (::passiveHealthManager.isInitialized) {
+                        passiveHealthManager.refreshPermissionsAndRegister()
+                    }
+                },
+            )
+        passiveHealthManager =
+            PassiveHealthManager(
+                context = this,
+                store = passiveHealthStore,
+                settingsStore = phoneSettings,
+                directUploader = directHealthUploader,
+                publishToPhone = phoneLink::publishHealthHandoff,
+            )
         lastWorkout = LastWorkoutPreferences(this)
         recorder =
             WorkoutRecorder(
@@ -57,6 +92,8 @@ class EndurainWearApplication : Application() {
                 routeProvider = { selectedRouteId.value?.let(routeStore::get) },
             )
         phoneLink.republishPending()
+        passiveHealthManager.refreshPermissionsAndRegister()
+        passiveHealthManager.syncPending(flushSensors = false)
         recorder.restoreUnfinishedRecording()
     }
 }

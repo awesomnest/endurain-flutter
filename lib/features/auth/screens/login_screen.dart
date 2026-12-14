@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:cupertino_ui/cupertino_ui.dart';
 import 'package:endurain/core/constants/ui_constants.dart';
 import 'package:endurain/core/diagnostics/diagnostics_scope.dart';
@@ -12,6 +14,7 @@ import 'package:endurain/features/auth/controllers/login_controller.dart';
 import 'package:endurain/features/auth/controllers/sign_up_controller.dart';
 import 'package:endurain/features/auth/screens/sign_up_screen.dart';
 import 'package:endurain/features/auth/widgets/mfa_step.dart';
+import 'package:endurain/features/auth/widgets/password_change_step.dart';
 import 'package:endurain/features/auth/widgets/server_protocol_selector.dart';
 import 'package:endurain/l10n/app_localizations.dart';
 import 'package:endurain/shared/adaptive/adaptive.dart';
@@ -79,6 +82,24 @@ class _LoginScreenState extends State<LoginScreen> with OwnedControllers {
       onLoginSuccess: () => widget.onLoginSuccess?.call(),
       onError: _showError,
     );
+    unawaited(_restoreSavedLogin());
+  }
+
+  Future<void> _restoreSavedLogin() async {
+    final restored = await _controller.restoreSavedLogin();
+    if (!mounted || restored == null) return;
+    if (restored.host != null && _serverHostController.text.isEmpty) {
+      setState(() {
+        _serverScheme = restored.scheme ?? _serverScheme;
+        _serverHostController.text = restored.host!;
+      });
+    }
+    if (restored.username != null && _usernameController.text.isEmpty) {
+      _usernameController.text = restored.username!;
+    }
+    if (restored.autoRedirectProvider != null) {
+      await _handleSsoLogin(restored.autoRedirectProvider!);
+    }
   }
 
   String _serverUrlFor(String host) => '$_serverScheme://${host.trim()}';
@@ -345,7 +366,15 @@ class _LoginScreenState extends State<LoginScreen> with OwnedControllers {
                         onBack: _goBackFromMfa,
                       )
                     else if (_controller.showPasswordChange)
-                      ..._buildPasswordChangeFields(l10n)
+                      PasswordChangeStep(
+                        newPasswordController: _newPasswordController,
+                        confirmPasswordController: _confirmPasswordController,
+                        obscurePassword: _controller.obscurePassword,
+                        onTogglePasswordVisibility:
+                            _controller.setPasswordVisible,
+                        onSubmit: _handlePasswordChange,
+                        onBack: _goBackFromPasswordChange,
+                      )
                     else if (_controller.isStep2)
                       ..._buildLoginFields(l10n)
                     else
@@ -486,64 +515,6 @@ class _LoginScreenState extends State<LoginScreen> with OwnedControllers {
           const SizedBox(height: UIConstants.paddingMedium),
         ],
       ],
-    ];
-  }
-
-  List<Widget> _buildPasswordChangeFields(AppLocalizations l10n) {
-    return [
-      Text(l10n.passwordChangeMessage),
-      const SizedBox(height: UIConstants.paddingStandard),
-      AdaptiveTextFormField(
-        label: l10n.newPassword,
-        controller: _newPasswordController,
-        obscureText: _controller.obscurePassword,
-        textInputAction: TextInputAction.next,
-        autofillHints: const [AutofillHints.newPassword],
-        autocorrect: false,
-        enableSuggestions: false,
-        prefixIcon: const AdaptiveIcon(
-          materialIcon: Icons.lock,
-          cupertinoIcon: CupertinoIcons.lock,
-        ),
-        validator: (value) =>
-            Validators.validateRequired(value, l10n, l10n.newPassword),
-      ),
-      const SizedBox(height: UIConstants.paddingStandard),
-      AdaptiveTextFormField(
-        label: l10n.confirmNewPassword,
-        controller: _confirmPasswordController,
-        obscureText: _controller.obscurePassword,
-        textInputAction: TextInputAction.done,
-        autofillHints: const [AutofillHints.newPassword],
-        autocorrect: false,
-        enableSuggestions: false,
-        prefixIcon: const AdaptiveIcon(
-          materialIcon: Icons.lock,
-          cupertinoIcon: CupertinoIcons.lock,
-        ),
-        validator: (value) => value == _newPasswordController.text
-            ? null
-            : l10n.passwordsDoNotMatch,
-        onFieldSubmitted: (_) => _handlePasswordChange(),
-      ),
-      AdaptiveSwitchListTile(
-        title: l10n.showPassword,
-        value: !_controller.obscurePassword,
-        onChanged: _controller.setPasswordVisible,
-      ),
-      const SizedBox(height: UIConstants.paddingLarge),
-      AdaptiveButton(
-        label: l10n.changePassword,
-        onPressed: _handlePasswordChange,
-        expand: true,
-      ),
-      const SizedBox(height: UIConstants.paddingStandard),
-      AdaptiveButton(
-        label: l10n.back,
-        onPressed: _goBackFromPasswordChange,
-        variant: AdaptiveButtonVariant.secondary,
-        expand: true,
-      ),
     ];
   }
 }

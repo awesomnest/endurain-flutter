@@ -75,6 +75,7 @@ class AppServices {
     // Lazy: pulls the latest dated athlete threshold profile from analytics
     // without coupling the watch feature to analytics.
     fetchServerHrZones: _fetchLatestServerHrZones,
+    uploadHealthBatch: _uploadWatchHealthBatch,
   );
   late final AnalyticsModule _analytics = AnalyticsModule(
     infra: _infra,
@@ -90,6 +91,15 @@ class AppServices {
     infra: _infra,
     auth: _auth,
   );
+
+  Future<bool> _uploadWatchHealthBatch(Map<String, dynamic> batch) async {
+    final origin = await _auth.session.getAuthenticatedOrigin();
+    if (origin == null || origin.isEmpty) {
+      return false;
+    }
+    await _account.wellnessService.syncHealthBatch(batch);
+    return true;
+  }
 
   Future<({int maxHr, int restingHr})?> _fetchLatestServerHrZones() async {
     final records = await _analytics.service.fetchAthleteSettings();
