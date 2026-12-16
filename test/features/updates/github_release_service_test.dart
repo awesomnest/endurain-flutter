@@ -28,6 +28,7 @@ void main() {
             'name': 'wear-release.apk',
             'browser_download_url': 'https://github.com/awesomnest/endurain-flutter/releases/download/v0.13.0+28/wear-release.apk',
             'size': 8388608,
+            'digest': 'sha256:FEDCBA9876543210',
           },
         ],
       };
@@ -54,6 +55,8 @@ void main() {
         release.wearApkUrl,
         'https://github.com/awesomnest/endurain-flutter/releases/download/v0.13.0+28/wear-release.apk',
       );
+      expect(release.wearApkSizeBytes, 8388608);
+      expect(release.wearApkSha256, 'fedcba9876543210');
     });
 
     test('throws HttpException on non-200 status', () async {
@@ -221,6 +224,59 @@ void main() {
       );
 
       expect(File(path).existsSync(), isTrue);
+    });
+
+    test('downloadWearApk cleans old wear APKs without deleting phone APK', () async {
+      final updatesDir = Directory(
+        '${tempDir.path}${Platform.pathSeparator}updates',
+      );
+      await updatesDir.create(recursive: true);
+      final phoneApk = File(
+        '${updatesDir.path}${Platform.pathSeparator}tadej-v0.13.0_28.apk',
+      );
+      final oldWearApk = File(
+        '${updatesDir.path}${Platform.pathSeparator}tadej-wear-v0.12.7_32.apk',
+      );
+      await phoneApk.writeAsBytes(const [10, 20]);
+      await oldWearApk.writeAsBytes(const [30, 40]);
+
+      final wearBytes = utf8.encode('verified-wear-apk-bytes');
+      final wearSha = sha256.convert(wearBytes).toString();
+      final client = MockClient.streaming((request, bodyStream) async {
+        return http.StreamedResponse(
+          Stream<List<int>>.value(wearBytes),
+          HttpStatus.ok,
+          contentLength: wearBytes.length,
+        );
+      });
+
+      final service = GitHubReleaseService(
+        httpClient: client,
+        tempDirectoryProvider: () async => tempDir,
+      );
+
+      final path = await service.downloadWearApk(
+        AppReleaseInfo(
+          tagName: 'v0.13.0+28',
+          title: 'v0.13.0+28',
+          releaseNotes: '',
+          htmlUrl: '',
+          wearApkUrl: 'https://example.com/wear-release.apk',
+          wearApkSizeBytes: wearBytes.length,
+          wearApkSha256: wearSha,
+        ),
+        onProgress: (_) {},
+      );
+
+      expect(phoneApk.existsSync(), isTrue);
+      expect(oldWearApk.existsSync(), isFalse);
+      expect(
+        path,
+        endsWith(
+          '${Platform.pathSeparator}updates${Platform.pathSeparator}tadej-wear-v0.13.0_28.apk',
+        ),
+      );
+      expect(await File(path).readAsBytes(), wearBytes);
     });
   });
 }

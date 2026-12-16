@@ -1,8 +1,10 @@
 package com.endurain.endurain.wear
 
+import android.os.PowerManager
 import android.util.Log
 import com.endurain.endurain.watchlink.WatchProtocol
 import com.google.android.gms.tasks.Tasks
+import com.google.android.gms.wearable.ChannelClient
 import com.google.android.gms.wearable.DataEvent
 import com.google.android.gms.wearable.DataEventBuffer
 import com.google.android.gms.wearable.DataMapItem
@@ -12,7 +14,8 @@ import java.util.concurrent.TimeUnit
 
 /**
  * Receives the phone's items: legacy and FIT workout acknowledgements,
- * synced breadcrumb routes (`/endurain/route/<hex>`), and settings (`/endurain/settings`).
+ * synced breadcrumb routes (`/endurain/route/<hex>`), settings (`/endurain/settings`),
+ * and OTA Wear OS APK update streams (`/endurain/channel/wear_apk`).
  */
 class PhoneListenerService : WearableListenerService() {
     override fun onDataChanged(dataEvents: DataEventBuffer) {
@@ -62,7 +65,31 @@ class PhoneListenerService : WearableListenerService() {
         }
     }
 
+    override fun onChannelOpened(channel: ChannelClient.Channel) {
+        if (channel.path != WatchProtocol.WEAR_APK_CHANNEL_PATH) {
+            return
+        }
+        val app = application as EndurainWearApplication
+        val powerManager = getSystemService(PowerManager::class.java)
+        val wakeLock = powerManager.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "EndurainWear:ApkReceive")
+        wakeLock.acquire(CHANNEL_TRANSFER_TIMEOUT_MS)
+        val channelClient = Wearable.getChannelClient(this)
+        try {
+            val input = Tasks.await(channelClient.getInputStream(channel), CHANNEL_OPEN_TIMEOUT_SECONDS, TimeUnit.SECONDS)
+            input.use { stream -> app.selfUpdater.receiveAndStageApk(stream) }
+        } catch (error: Exception) {
+            Log.w(TAG, "Could not receive Wear OS update APK over channel", error)
+        } finally {
+            runCatching { channelClient.close(channel) }
+            if (wakeLock.isHeld) {
+                wakeLock.release()
+            }
+        }
+    }
+
     private companion object {
         const val ASSET_TIMEOUT_SECONDS = 10L
+        const val CHANNEL_OPEN_TIMEOUT_SECONDS = 30L
+        val CHANNEL_TRANSFER_TIMEOUT_MS = TimeUnit.MINUTES.toMillis(10)
     }
 }

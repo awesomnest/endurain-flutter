@@ -67,6 +67,8 @@ class GitHubReleaseService {
     int? phoneApkSizeBytes;
     String? phoneApkSha256;
     String? wearApkUrl;
+    int? wearApkSizeBytes;
+    String? wearApkSha256;
 
     final assets = decoded['assets'];
     if (assets is List<Object?>) {
@@ -86,6 +88,9 @@ class GitHubReleaseService {
           phoneApkSha256 = _parseSha256Digest(asset['digest'] as String?);
         } else if (name == _wearApkAssetName) {
           wearApkUrl = downloadUrl;
+          final rawSize = asset['size'];
+          wearApkSizeBytes = rawSize is int ? rawSize : null;
+          wearApkSha256 = _parseSha256Digest(asset['digest'] as String?);
         }
       }
     }
@@ -99,11 +104,13 @@ class GitHubReleaseService {
       phoneApkSizeBytes: phoneApkSizeBytes,
       phoneApkSha256: phoneApkSha256,
       wearApkUrl: wearApkUrl,
+      wearApkSizeBytes: wearApkSizeBytes,
+      wearApkSha256: wearApkSha256,
     );
   }
 
   /// Downloads the phone APK for [release] into `<tempDir>/updates/`, cleaning
-  /// any older `.apk` files first and verifying SHA-256 when provided.
+  /// any older phone `.apk` files first and verifying SHA-256 when provided.
   Future<String> downloadApk(
     AppReleaseInfo release, {
     required void Function(double progress) onProgress,
@@ -112,21 +119,61 @@ class GitHubReleaseService {
     if (downloadUrl == null || downloadUrl.isEmpty) {
       throw StateError('Release ${release.tagName} has no phone APK asset.');
     }
+    return _downloadVerifiedApk(
+      tagName: release.tagName,
+      downloadUrl: downloadUrl,
+      expectedSizeBytes: release.phoneApkSizeBytes,
+      expectedSha256Hex: release.phoneApkSha256,
+      filePrefix: 'tadej-',
+      excludePrefix: 'tadej-wear-',
+      onProgress: onProgress,
+    );
+  }
 
+  /// Downloads `wear-release.apk` for [release] into `<tempDir>/updates/`,
+  /// cleaning older cached Wear APKs and verifying SHA-256 when provided.
+  Future<String> downloadWearApk(
+    AppReleaseInfo release, {
+    required void Function(double progress) onProgress,
+  }) async {
+    final downloadUrl = release.wearApkUrl;
+    if (downloadUrl == null || downloadUrl.isEmpty) {
+      throw StateError('Release ${release.tagName} has no Wear OS APK asset.');
+    }
+    return _downloadVerifiedApk(
+      tagName: release.tagName,
+      downloadUrl: downloadUrl,
+      expectedSizeBytes: release.wearApkSizeBytes,
+      expectedSha256Hex: release.wearApkSha256,
+      filePrefix: 'tadej-wear-',
+      onProgress: onProgress,
+    );
+  }
+
+  Future<String> _downloadVerifiedApk({
+    required String tagName,
+    required String downloadUrl,
+    required int? expectedSizeBytes,
+    required String? expectedSha256Hex,
+    required String filePrefix,
+    String? excludePrefix,
+    required void Function(double progress) onProgress,
+  }) async {
     final uri = Uri.parse(downloadUrl);
     final tempDir = await _tempDirectoryProvider();
     final updatesDir = Directory(
       '${tempDir.path}${Platform.pathSeparator}$_updatesSubdir',
     );
     await updatesDir.create(recursive: true);
-    await _cleanExistingApks(updatesDir);
-
-    final sanitizedTag = release.tagName.replaceAll(
-      RegExp(r'[^0-9A-Za-z._-]'),
-      '_',
+    await _cleanExistingApks(
+      updatesDir,
+      filePrefix: filePrefix,
+      excludePrefix: excludePrefix,
     );
+
+    final sanitizedTag = tagName.replaceAll(RegExp(r'[^0-9A-Za-z._-]'), '_');
     final destinationFile = File(
-      '${updatesDir.path}${Platform.pathSeparator}tadej-$sanitizedTag.apk',
+      '${updatesDir.path}${Platform.pathSeparator}$filePrefix$sanitizedTag.apk',
     );
 
     final request = http.Request('GET', uri)
@@ -143,7 +190,7 @@ class GitHubReleaseService {
     final totalBytes =
         (response.contentLength != null && response.contentLength! > 0)
         ? response.contentLength!
-        : (release.phoneApkSizeBytes ?? 0);
+        : (expectedSizeBytes ?? 0);
 
     final digestSink = _SingleDigestSink();
     final hashInput = sha256.startChunkedConversion(digestSink);
@@ -168,7 +215,7 @@ class GitHubReleaseService {
     }
     await fileSink.close();
 
-    final expectedSha256 = release.phoneApkSha256?.toLowerCase();
+    final expectedSha256 = expectedSha256Hex?.toLowerCase();
     if (expectedSha256 != null && expectedSha256.isNotEmpty) {
       final actualSha256 = digestSink.digest?.toString().toLowerCase();
       if (actualSha256 != expectedSha256) {
@@ -183,11 +230,28 @@ class GitHubReleaseService {
     return destinationFile.path;
   }
 
-  Future<void> _cleanExistingApks(Directory updatesDir) async {
+  Future<void> _cleanExistingApks(
+    Directory updatesDir, {
+    required String filePrefix,
+    String? excludePrefix,
+  }) async {
     await for (final entity in updatesDir.list()) {
-      if (entity is File && entity.path.toLowerCase().endsWith('.apk')) {
-        await _deleteIfPresent(entity);
+      if (entity is! File) {
+        continue;
       }
+      final baseName = entity.uri.pathSegments.isEmpty
+          ? ''
+          : entity.uri.pathSegments.last;
+      if (!baseName.toLowerCase().endsWith('.apk')) {
+        continue;
+      }
+      if (!baseName.startsWith(filePrefix)) {
+        continue;
+      }
+      if (excludePrefix != null && baseName.startsWith(excludePrefix)) {
+        continue;
+      }
+      await _deleteIfPresent(entity);
     }
   }
 

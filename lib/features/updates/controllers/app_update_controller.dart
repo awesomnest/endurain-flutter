@@ -44,6 +44,7 @@ class AppUpdateController extends SafeNotifier {
   AppUpdateStatus _status = AppUpdateStatus.idle;
   String _currentVersion = '';
   String _currentBuildNumber = '';
+  AppReleaseInfo? _latestRelease;
   AppReleaseInfo? _availableRelease;
   double? _downloadProgress;
   String? _errorMessage;
@@ -63,6 +64,10 @@ class AppUpdateController extends SafeNotifier {
     }
     return '$_currentVersion+$_currentBuildNumber';
   }
+
+  /// Most recently fetched GitHub release regardless of whether the phone app
+  /// itself is already up to date (used for companion Wear OS update checks).
+  AppReleaseInfo? get latestRelease => _latestRelease;
 
   /// Latest GitHub release when it is newer than the installed app version.
   AppReleaseInfo? get availableRelease => _availableRelease;
@@ -293,6 +298,7 @@ class AppUpdateController extends SafeNotifier {
   }
 
   void _applyReleaseResult(AppReleaseInfo release) {
+    _latestRelease = release;
     final newer = AppVersionComparator.isNewer(
       candidateTag: release.tagName,
       currentVersion: _currentVersion,

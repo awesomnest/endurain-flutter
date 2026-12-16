@@ -54,4 +54,8 @@
     <string name="complication_label">Senaste träningspass</string>
     <string name="complication_to_sync">Att synka</string>
     <string name="heart_rate_description">Puls %1$d slag per minut</string>
+    <string name="update_notification_channel">Appuppdateringar</string>
+    <string name="update_ready_title">tadej-uppdatering klar</string>
+    <string name="update_ready_tap">Tryck för att installera</string>
+    <string name="update_failed_body">Det gick inte att installera uppdateringen</string>
 </resources>

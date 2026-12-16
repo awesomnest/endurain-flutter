@@ -54,4 +54,8 @@
     <string name="complication_label">Paskutinė treniruotė</string>
     <string name="complication_to_sync">Sinchr.</string>
     <string name="heart_rate_description">Pulsas: %1$d dūžių per minutę</string>
+    <string name="update_notification_channel">Programėlės atnaujinimai</string>
+    <string name="update_ready_title">tadej atnaujinimas paruoštas</string>
+    <string name="update_ready_tap">Palieskite, kad įdiegtumėte</string>
+    <string name="update_failed_body">Nepavyko įdiegti atnaujinimo</string>
 </resources>

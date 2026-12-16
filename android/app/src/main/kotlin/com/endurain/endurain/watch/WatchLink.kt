@@ -52,10 +52,43 @@ interface WatchLink {
     /** Removes a previously pushed breadcrumb route from `/endurain/route/<hex>`. */
     fun deleteRoute(routeId: String)
 
+    /** Latest version and OTA install capability published by the paired Wear OS app, or null. */
+    fun watchInfo(): WatchDeviceInfo? = null
+
+    /** Streams a validated `wear-release.apk` file to the paired watch over `ChannelClient`. */
+    fun pushWearApk(
+        apkFile: File,
+        onProgress: (Double) -> Unit,
+    ) {
+        throw UnsupportedOperationException("Wear OS APK streaming is unsupported on this build.")
+    }
+
     /** Starts reporting link changes to [onLinkStatusChanged]. */
     fun startObserving(onLinkStatusChanged: (String) -> Unit)
 
     fun stopObserving()
+}
+
+/** Reported app version and OTA self-update capability of the paired Wear OS watch. */
+data class WatchDeviceInfo(
+    val versionName: String,
+    val versionCode: Long,
+    val versionLabel: String?,
+    val canInstallPackages: Boolean,
+    val installState: String,
+    val installMessage: String? = null,
+    val updatedAtMs: Long = 0L,
+) {
+    fun toChannelMap(): Map<String, Any?> =
+        mapOf(
+            "versionName" to versionName,
+            "versionCode" to versionCode,
+            "versionLabel" to versionLabel,
+            "canInstallPackages" to canInstallPackages,
+            "installState" to installState,
+            "installMessage" to installMessage,
+            "updatedAtMs" to updatedAtMs,
+        )
 }
 
 /**
@@ -105,6 +138,22 @@ object WatchHandoffEvents {
     }
 
     /** Clears [expected] if it is still the registered listener (another engine's stays). */
+    fun clearListener(expected: () -> Unit) {
+        if (listener === expected) {
+            listener = null
+        }
+    }
+}
+
+/** Process-wide signal that `/endurain/watch_info` was updated by the paired watch. */
+object WatchInfoEvents {
+    @Volatile
+    var listener: (() -> Unit)? = null
+
+    fun notifyWatchInfoChanged() {
+        listener?.invoke()
+    }
+
     fun clearListener(expected: () -> Unit) {
         if (listener === expected) {
             listener = null

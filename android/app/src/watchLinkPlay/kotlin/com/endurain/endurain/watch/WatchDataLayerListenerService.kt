@@ -53,6 +53,10 @@ class WatchDataLayerListenerService : WearableListenerService() {
                         }
                     DataEvent.TYPE_DELETED -> deleteAcknowledgement(WatchProtocol.healthAckPath(healthDayKey))
                 }
+                continue
+            }
+            if (path == WatchProtocol.WATCH_INFO_PATH && event.type == DataEvent.TYPE_CHANGED) {
+                WatchInfoEvents.notifyWatchInfoChanged()
             }
         }
         if (received) {

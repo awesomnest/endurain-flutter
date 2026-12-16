@@ -54,4 +54,8 @@
     <string name="complication_label">Pēdējais treniņš</string>
     <string name="complication_to_sync">Sinhr.</string>
     <string name="heart_rate_description">Pulss: %1$d sitieni minūtē</string>
+    <string name="update_notification_channel">Lietotnes atjauninājumi</string>
+    <string name="update_ready_title">tadej atjauninājums ir gatavs</string>
+    <string name="update_ready_tap">Pieskarieties, lai instalētu</string>
+    <string name="update_failed_body">Neizdevās instalēt atjauninājumu</string>
 </resources>

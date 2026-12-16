@@ -54,4 +54,8 @@
     <string name="complication_label">Siste trening</string>
     <string name="complication_to_sync">Til synk</string>
     <string name="heart_rate_description">Puls %1$d slag per minutt</string>
+    <string name="update_notification_channel">Appoppdateringer</string>
+    <string name="update_ready_title">tadej-oppdatering er klar</string>
+    <string name="update_ready_tap">Trykk for å installere</string>
+    <string name="update_failed_body">Kunne ikke installere oppdateringen</string>
 </resources>

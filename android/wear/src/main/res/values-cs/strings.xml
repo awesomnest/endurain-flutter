@@ -54,4 +54,8 @@
     <string name="complication_label">Poslední trénink</string>
     <string name="complication_to_sync">K synchr.</string>
     <string name="heart_rate_description">Tepová frekvence %1$d tepů za minutu</string>
+    <string name="update_notification_channel">Aktualizace aplikace</string>
+    <string name="update_ready_title">Aktualizace tadej je připravena</string>
+    <string name="update_ready_tap">Klepnutím nainstalujte</string>
+    <string name="update_failed_body">Aktualizaci se nepodařilo nainstalovat</string>
 </resources>

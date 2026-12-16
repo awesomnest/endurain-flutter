@@ -68,6 +68,7 @@ class _AppState extends State<App> with WidgetsBindingObserver {
     if (_ownsSessionController) {
       unawaited(_sessionController.initialize());
       unawaited(_services.updates.controller.checkInBackgroundIfDue());
+      unawaited(_services.updates.watchController.load());
       unawaited(_recoverInterruptedRecording());
     }
   }
@@ -107,6 +108,7 @@ class _AppState extends State<App> with WidgetsBindingObserver {
       unawaited(_sessionController.revalidate());
       // Quietly check GitHub Releases at most once every 6 hours.
       unawaited(_services.updates.controller.checkInBackgroundIfDue());
+      unawaited(_services.updates.watchController.refreshWatchState());
       // Durably retry any activity uploads that did not reach the server
       // (e.g. recorded with no connectivity). Best-effort; errors are handled
       // and recorded inside the queue.

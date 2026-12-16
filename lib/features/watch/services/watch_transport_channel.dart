@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:endurain/features/watch/models/watch_device_info.dart';
 import 'package:endurain/features/watch/models/watch_fit_handoff.dart';
 import 'package:endurain/features/watch/models/watch_health_handoff.dart';
 import 'package:endurain/features/watch/models/watch_link_status.dart';
@@ -29,6 +30,8 @@ class WatchTransportChannelContract {
 
   // Method names.
   static const String linkStatus = 'linkStatus';
+  static const String watchInfo = 'watchInfo';
+  static const String pushWearApk = 'pushWearApk';
   static const String drainHandoffs = 'drainHandoffs';
   static const String acknowledgeHandoff = 'acknowledgeHandoff';
   static const String drainFitHandoffs = 'drainFitHandoffs';
@@ -43,6 +46,7 @@ class WatchTransportChannelContract {
   static const String argVersion = 'version';
   static const String argSessionId = 'sessionId';
   static const String argDayKey = 'dayKey';
+  static const String argFilePath = 'filePath';
   static const String argAutoPauseEnabled = 'autoPauseEnabled';
   static const String argAutoPauseDelaySeconds = 'autoPauseDelaySeconds';
   static const String argMaxHr = 'maxHr';
@@ -57,10 +61,13 @@ class WatchTransportChannelContract {
   // Event payload keys.
   static const String eventType = 'type';
   static const String eventLinkStatus = 'linkStatus';
+  static const String eventProgress = 'progress';
 
   // Event type values.
   static const String eventLinkStatusChanged = 'linkStatusChanged';
   static const String eventHandoffAvailable = 'handoffAvailable';
+  static const String eventWatchInfoChanged = 'watchInfoChanged';
+  static const String eventWearApkProgress = 'wearApkProgress';
 
   // PlatformException codes raised by the native handlers.
   //
@@ -72,6 +79,9 @@ class WatchTransportChannelContract {
 
   /// The pending-handoff store could not be read.
   static const String errorStoreReadFailed = 'store_read_failed';
+
+  /// Validation or Bluetooth `ChannelClient` transfer of `wear-release.apk` failed.
+  static const String errorTransferFailed = 'transfer_failed';
 }
 
 /// [WatchTransportAdapter] backed by platform channels.
@@ -184,6 +194,38 @@ class MethodChannelWatchTransport implements WatchTransportAdapter {
       return WatchLinkStatus.fromJson(result);
     } on MissingPluginException {
       return WatchLinkStatus.unsupported;
+    }
+  }
+
+  @override
+  Future<WatchDeviceInfo?> watchInfo() async {
+    try {
+      final result = await _methodChannel.invokeMethod<Map<Object?, Object?>>(
+        WatchTransportChannelContract.watchInfo,
+        {
+          WatchTransportChannelContract.argVersion:
+              WatchTransportChannelContract.payloadVersion,
+        },
+      );
+      return WatchDeviceInfo.fromChannelMap(result);
+    } on MissingPluginException {
+      return null;
+    }
+  }
+
+  @override
+  Future<void> pushWearApk(String filePath) async {
+    try {
+      await _methodChannel.invokeMethod<void>(
+        WatchTransportChannelContract.pushWearApk,
+        {
+          WatchTransportChannelContract.argVersion:
+              WatchTransportChannelContract.payloadVersion,
+          WatchTransportChannelContract.argFilePath: filePath,
+        },
+      );
+    } on MissingPluginException {
+      throw UnsupportedError('Wear OS APK streaming is not supported.');
     }
   }
 
@@ -410,6 +452,17 @@ class MethodChannelWatchTransport implements WatchTransportAdapter {
         );
       case WatchTransportChannelContract.eventHandoffAvailable:
         return const WatchTransportEvent.handoffAvailable();
+      case WatchTransportChannelContract.eventWatchInfoChanged:
+        return const WatchTransportEvent.watchInfoChanged();
+      case WatchTransportChannelContract.eventWearApkProgress:
+        final rawProgress =
+            payload[WatchTransportChannelContract.eventProgress];
+        if (rawProgress is num) {
+          return WatchTransportEvent.wearApkProgress(
+            rawProgress.toDouble().clamp(0.0, 1.0),
+          );
+        }
+        return null;
       default:
         return null;
     }

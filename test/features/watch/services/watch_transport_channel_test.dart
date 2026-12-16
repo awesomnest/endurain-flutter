@@ -338,5 +338,64 @@ void main() {
       final deleteArgs = calls[1].arguments as Map<Object?, Object?>;
       expect(deleteArgs[WatchTransportChannelContract.argRouteId], 'route-1');
     });
+
+    test('reads watchInfo, pushes Wear APK, and decodes OTA events', () async {
+      final calls = <MethodCall>[];
+      messenger.setMockMethodCallHandler(methodChannel, (call) async {
+        calls.add(call);
+        if (call.method == WatchTransportChannelContract.linkStatus) {
+          return 'connected';
+        }
+        if (call.method == WatchTransportChannelContract.watchInfo) {
+          return <String, Object?>{
+            'versionName': '0.12.7',
+            'versionCode': 1000032,
+            'versionLabel': '0.12.7+32',
+            'canInstallPackages': true,
+            'installState': 'idle',
+          };
+        }
+        return null;
+      });
+      messenger.setMockStreamHandler(
+        eventChannel,
+        MockStreamHandler.inline(
+          onListen: (arguments, sink) {
+            sink.success({
+              WatchTransportChannelContract.eventType:
+                  WatchTransportChannelContract.eventWearApkProgress,
+              WatchTransportChannelContract.eventProgress: 0.75,
+            });
+            sink.success({
+              WatchTransportChannelContract.eventType:
+                  WatchTransportChannelContract.eventWatchInfoChanged,
+            });
+            sink.endOfStream();
+          },
+        ),
+      );
+
+      final transport = MethodChannelWatchTransport();
+      final info = await transport.watchInfo();
+      expect(info, isNotNull);
+      expect(info!.displayVersion, '0.12.7+32');
+      expect(info.canInstallPackages, isTrue);
+
+      await transport.pushWearApk('/tmp/updates/tadej-wear-v0.12.8_33.apk');
+      final pushCall = calls.firstWhere(
+        (c) => c.method == WatchTransportChannelContract.pushWearApk,
+      );
+      final pushArgs = pushCall.arguments as Map<Object?, Object?>;
+      expect(
+        pushArgs[WatchTransportChannelContract.argFilePath],
+        '/tmp/updates/tadej-wear-v0.12.8_33.apk',
+      );
+
+      final events = await transport.events.toList();
+      expect(events, hasLength(2));
+      expect(events[0].type, WatchTransportEventType.wearApkProgress);
+      expect(events[0].progress, 0.75);
+      expect(events[1].type, WatchTransportEventType.watchInfoChanged);
+    });
   });
 }

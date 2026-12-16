@@ -8,6 +8,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Added
 
+- Over-the-air Bluetooth updates for the Wear OS watch app: once installed on a watch, the watch publishes its installed version and install-permission readiness to the phone over the Wearable Data Layer, and the phone app's App Updates and Watch Companion screens show the paired watch version, detect outdated watch builds, verify `wear-release.apk` from GitHub Releases, stream it over Bluetooth (`ChannelClient`) into the watch's `PackageInstaller` session, and provide a 1-tap copyable Wireless ADB helper for the one-time Wear OS install permission.
 - A Wear OS tile that shows the last workout and how many workouts are waiting to sync with the phone, with a button that opens the app to start one.
 - A Wear OS complication that shows how many workouts are waiting to sync with the phone, or otherwise the last workout. Tapping it opens the app.
 - During a Wear OS workout, the ongoing activity on the watch face and in recents shows the elapsed time, distance and heart rate, and whether the workout is paused.

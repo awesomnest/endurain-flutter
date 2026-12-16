@@ -54,4 +54,8 @@
     <string name="complication_label">Último adestramento</string>
     <string name="complication_to_sync">Pendentes</string>
     <string name="heart_rate_description">Frecuencia cardíaca: %1$d pulsacións por minuto</string>
+    <string name="update_notification_channel">Actualizacións da aplicación</string>
+    <string name="update_ready_title">Actualización de tadej lista</string>
+    <string name="update_ready_tap">Toca para instalar</string>
+    <string name="update_failed_body">Non se puido instalar a actualización</string>
 </resources>

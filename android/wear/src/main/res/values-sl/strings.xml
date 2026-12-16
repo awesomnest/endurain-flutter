@@ -54,4 +54,8 @@
     <string name="complication_label">Zadnja vadba</string>
     <string name="complication_to_sync">Za sinhr.</string>
     <string name="heart_rate_description">Srčni utrip: %1$d utripov na minuto</string>
+    <string name="update_notification_channel">Posodobitve aplikacije</string>
+    <string name="update_ready_title">Posodobitev tadej je pripravljena</string>
+    <string name="update_ready_tap">Tapnite za namestitev</string>
+    <string name="update_failed_body">Posodobitve ni bilo mogoče namestiti</string>
 </resources>

@@ -54,4 +54,8 @@
     <string name="complication_label">Ultimul antrenament</string>
     <string name="complication_to_sync">De sincr.</string>
     <string name="heart_rate_description">Ritm cardiac: %1$d bătăi pe minut</string>
+    <string name="update_notification_channel">Actualizări ale aplicației</string>
+    <string name="update_ready_title">Actualizarea tadej este pregătită</string>
+    <string name="update_ready_tap">Atingeți pentru a instala</string>
+    <string name="update_failed_body">Actualizarea nu a putut fi instalată</string>
 </resources>

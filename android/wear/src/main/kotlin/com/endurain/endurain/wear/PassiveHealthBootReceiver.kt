@@ -16,5 +16,8 @@ class PassiveHealthBootReceiver : BroadcastReceiver() {
         }
         val app = context.applicationContext as? EndurainWearApplication ?: return
         app.passiveHealthManager.refreshPermissionsAndRegister()
+        if (action == Intent.ACTION_BOOT_COMPLETED) {
+            app.selfUpdater.publishCurrentInfoAsync()
+        }
     }
 }

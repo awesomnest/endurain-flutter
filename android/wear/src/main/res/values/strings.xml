@@ -108,4 +108,8 @@
     <string name="health_syncing">Syncing…</string>
     <string name="health_pending_days">Waiting to sync: %1$d day(s)</string>
     <string name="health_synced">Synced to tadej</string>
+    <string name="update_notification_channel">App updates</string>
+    <string name="update_ready_title">tadej update ready</string>
+    <string name="update_ready_tap">Tap to install</string>
+    <string name="update_failed_body">Could not install update</string>
 </resources>

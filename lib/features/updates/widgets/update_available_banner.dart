@@ -5,27 +5,41 @@ import 'package:endurain/core/constants/ui_constants.dart';
 import 'package:endurain/core/theme/app_theme_tokens.dart';
 import 'package:endurain/core/theme/brand_colors.dart';
 import 'package:endurain/features/updates/controllers/app_update_controller.dart';
+import 'package:endurain/features/updates/controllers/watch_apk_update_controller.dart';
 import 'package:endurain/shared/adaptive/adaptive.dart';
 import 'package:material_ui/material_ui.dart';
 
 /// Compact tadej-themed banner prompting the user when a newer GitHub Release
-/// is available, with inline download progress and install permission controls.
+/// is available for the phone or paired Wear OS watch, with inline download
+/// progress and install permission controls.
 class UpdateAvailableBanner extends StatelessWidget {
   const UpdateAvailableBanner({
     super.key,
     required this.controller,
+    this.watchController,
     this.onOpenUpdates,
   });
 
   final AppUpdateController controller;
+  final WatchApkUpdateController? watchController;
   final VoidCallback? onOpenUpdates;
 
   @override
   Widget build(BuildContext context) {
+    final listenable = watchController == null
+        ? controller
+        : Listenable.merge([controller, watchController]);
     return ListenableBuilder(
-      listenable: controller,
+      listenable: listenable,
       builder: (context, _) {
         if (!controller.shouldShowBanner) {
+          final watch = watchController;
+          if (watch != null && watch.isWatchOutdated && onOpenUpdates != null) {
+            return _WatchOnlyUpdateBanner(
+              watchController: watch,
+              onOpenUpdates: onOpenUpdates!,
+            );
+          }
           return const SizedBox.shrink();
         }
         final release = controller.availableRelease!;
@@ -202,5 +216,103 @@ class UpdateAvailableBanner extends StatelessWidget {
         'Tap Install if Android did not open the package installer.',
       _ => 'A newer version of tadej is ready from GitHub Releases.',
     };
+  }
+}
+
+class _WatchOnlyUpdateBanner extends StatelessWidget {
+  const _WatchOnlyUpdateBanner({
+    required this.watchController,
+    required this.onOpenUpdates,
+  });
+
+  final WatchApkUpdateController watchController;
+  final VoidCallback onOpenUpdates;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final colorScheme = theme.colorScheme;
+    final brand = BrandColors.of(context);
+    final isDark = theme.brightness == Brightness.dark;
+    final cardColor = isDark ? brand.brandDarkSurface : brand.brandLight;
+    final borderColor = isDark
+        ? brand.brand.withValues(alpha: 0.45)
+        : brand.brand.withValues(alpha: 0.30);
+    final tag = watchController.targetVersionTag;
+    final watchVersion = watchController.watchInfo?.displayVersion;
+
+    return Container(
+      decoration: BoxDecoration(
+        color: cardColor,
+        borderRadius: BorderRadius.circular(AppThemeTokens.radiusCard),
+        border: Border.all(
+          color: borderColor,
+          width: AppThemeTokens.hairlineWidth,
+        ),
+      ),
+      padding: const EdgeInsets.all(UIConstants.paddingStandard),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          InkWell(
+            onTap: onOpenUpdates,
+            borderRadius: BorderRadius.circular(AppThemeTokens.radiusInput),
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Container(
+                  padding: const EdgeInsets.all(UIConstants.paddingCompact),
+                  decoration: BoxDecoration(
+                    color: brand.brand.withValues(alpha: 0.16),
+                    borderRadius: BorderRadius.circular(
+                      AppThemeTokens.radiusInput,
+                    ),
+                  ),
+                  child: AdaptiveIcon(
+                    materialIcon: Icons.watch,
+                    cupertinoIcon: CupertinoIcons.device_phone_portrait,
+                    color: brand.brand,
+                    size: 20,
+                  ),
+                ),
+                const SizedBox(width: UIConstants.paddingMedium),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        tag == null
+                            ? 'Watch update available'
+                            : 'Watch update available ($tag)',
+                        style: theme.textTheme.titleSmall?.copyWith(
+                          fontWeight: FontWeight.w700,
+                          color: colorScheme.onSurface,
+                        ),
+                      ),
+                      const SizedBox(height: UIConstants.paddingSmall),
+                      Text(
+                        watchVersion == null || watchVersion.isEmpty
+                            ? 'Update your paired Wear OS watch over Bluetooth.'
+                            : 'Paired watch is on $watchVersion. Update it over '
+                                  'Bluetooth — no ADB needed.',
+                        style: theme.textTheme.bodySmall?.copyWith(
+                          color: colorScheme.onSurfaceVariant,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: UIConstants.paddingMedium),
+          AdaptiveButton(
+            label: 'Update Watch',
+            expand: true,
+            onPressed: onOpenUpdates,
+          ),
+        ],
+      ),
+    );
   }
 }

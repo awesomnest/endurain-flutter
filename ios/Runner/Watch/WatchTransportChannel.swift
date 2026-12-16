@@ -24,6 +24,7 @@ final class WatchTransportChannel: NSObject, @preconcurrency FlutterStreamHandle
     static let errorInvalidArguments = "invalid_arguments"
     static let errorUnsupportedVersion = "unsupported_version"
     static let errorStoreReadFailed = "store_read_failed"
+    static let errorTransferFailed = "transfer_failed"
 
     private let bridge: WatchConnectivityBridge
     private var methodChannel: FlutterMethodChannel?
@@ -65,7 +66,14 @@ final class WatchTransportChannel: NSObject, @preconcurrency FlutterStreamHandle
 
     func handle(_ call: FlutterMethodCall, result: @escaping FlutterResult) {
         let arguments = call.arguments as? [String: Any]
-        let knownMethods = ["linkStatus", "drainHandoffs", "acknowledgeHandoff", "publishSettings"]
+        let knownMethods = [
+            "linkStatus",
+            "watchInfo",
+            "pushWearApk",
+            "drainHandoffs",
+            "acknowledgeHandoff",
+            "publishSettings",
+        ]
         guard knownMethods.contains(call.method) else {
             result(FlutterMethodNotImplemented)
             return
@@ -82,6 +90,15 @@ final class WatchTransportChannel: NSObject, @preconcurrency FlutterStreamHandle
         switch call.method {
         case "linkStatus":
             result(bridge.linkStatus)
+        case "watchInfo":
+            // watchOS apps are bundled with the iOS IPA and updated automatically by iOS.
+            result(nil)
+        case "pushWearApk":
+            result(FlutterError(
+                code: Self.errorTransferFailed,
+                message: "Apple Watch updates automatically when the iPhone app updates.",
+                details: nil
+            ))
         case "drainHandoffs":
             let inbox = bridge.inbox
             Task {

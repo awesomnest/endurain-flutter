@@ -5,22 +5,27 @@ import 'package:endurain/core/constants/ui_constants.dart';
 import 'package:endurain/core/services/platform/url_launcher_service.dart';
 import 'package:endurain/core/theme/brand_colors.dart';
 import 'package:endurain/features/updates/controllers/app_update_controller.dart';
+import 'package:endurain/features/updates/controllers/watch_apk_update_controller.dart';
 import 'package:endurain/features/updates/models/app_release_info.dart';
+import 'package:endurain/features/updates/widgets/wear_ota_update_section.dart';
 import 'package:endurain/shared/adaptive/adaptive.dart';
 import 'package:endurain/shared/layout/readable_content.dart';
 import 'package:material_ui/material_ui.dart';
 
 /// Displays installed app version, GitHub Releases update status, release
-/// notes, in-app Android APK installation controls, and Wear OS APK download.
+/// notes, in-app Android APK installation controls, and Wear OS Bluetooth OTA
+/// update controls.
 class AppUpdatesScreen extends StatefulWidget {
   const AppUpdatesScreen({
     super.key,
     required this.controller,
     required this.urlLauncher,
+    this.watchController,
   });
 
   final AppUpdateController controller;
   final UrlLauncherService urlLauncher;
+  final WatchApkUpdateController? watchController;
 
   @override
   State<AppUpdatesScreen> createState() => _AppUpdatesScreenState();
@@ -31,19 +36,31 @@ class _AppUpdatesScreenState extends State<AppUpdatesScreen> {
   void initState() {
     super.initState();
     unawaited(widget.controller.loadInstalledVersion());
+    if (widget.watchController case final watch?) {
+      unawaited(watch.load());
+    }
   }
 
   @override
   Widget build(BuildContext context) {
+    final listenable = widget.watchController == null
+        ? widget.controller
+        : Listenable.merge([widget.controller, widget.watchController]);
+
     return AdaptiveScaffold(
       title: 'App Updates',
       body: ListenableBuilder(
-        listenable: widget.controller,
+        listenable: listenable,
         builder: (context, _) {
           final controller = widget.controller;
+          final watchController = widget.watchController;
           final release = controller.availableRelease;
-          final wearApkUrl = release?.wearApkUrl;
+          final wearRelease = release ?? controller.latestRelease;
+          final wearApkUrl = wearRelease?.wearApkUrl;
           final hasWearApk = wearApkUrl != null && wearApkUrl.isNotEmpty;
+          final showWearSection =
+              (watchController != null && watchController.isSupported) ||
+              (release != null && hasWearApk);
 
           return ListView(
             padding: readableContentPadding(context),
@@ -60,11 +77,11 @@ class _AppUpdatesScreenState extends State<AppUpdatesScreen> {
                   onOpenUrl: _openExternalUrl,
                 ),
               ],
-              if (hasWearApk) ...[
+              if (showWearSection) ...[
                 const SizedBox(height: UIConstants.paddingStandard),
-                _WearUpdateSection(
-                  tagName: release!.tagName,
-                  wearApkUrl: wearApkUrl,
+                WearOtaUpdateSection(
+                  watchController: watchController,
+                  release: wearRelease,
                   onOpenUrl: _openExternalUrl,
                 ),
               ],
@@ -337,54 +354,6 @@ class _ReleaseNotesSection extends StatelessWidget {
                 ),
               ],
             ],
-          ),
-        ),
-      ],
-    );
-  }
-}
-
-class _WearUpdateSection extends StatelessWidget {
-  const _WearUpdateSection({
-    required this.tagName,
-    required this.wearApkUrl,
-    required this.onOpenUrl,
-  });
-
-  final String tagName;
-  final String wearApkUrl;
-  final Future<void> Function(String url) onOpenUrl;
-
-  @override
-  Widget build(BuildContext context) {
-    final brand = BrandColors.of(context);
-
-    return AdaptiveListSection(
-      header: 'Wear OS Update Available',
-      children: [
-        AdaptiveListTile(
-          leading: AdaptiveIcon(
-            materialIcon: Icons.watch,
-            cupertinoIcon: CupertinoIcons.device_phone_portrait,
-            color: brand.brand,
-          ),
-          title: 'wear-release.apk ($tagName)',
-          subtitle:
-              'Included in this release for sideloading to your watch via '
-              'Wear Installer or ADB.',
-        ),
-        Padding(
-          padding: const EdgeInsets.fromLTRB(
-            UIConstants.paddingStandard,
-            UIConstants.paddingSmall,
-            UIConstants.paddingStandard,
-            UIConstants.paddingStandard,
-          ),
-          child: AdaptiveButton(
-            label: 'Download Wear APK',
-            variant: AdaptiveButtonVariant.secondary,
-            expand: true,
-            onPressed: () => unawaited(onOpenUrl(wearApkUrl)),
           ),
         ),
       ],

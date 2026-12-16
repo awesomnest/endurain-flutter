@@ -86,11 +86,11 @@ class AppServices {
     auth: _auth,
     connectionChanges: _connectionChanges,
   );
-  late final UpdatesModule _updates = UpdatesModule(infra: _infra);
-  late final AccountModule _account = AccountModule(
+  late final UpdatesModule _updates = UpdatesModule(
     infra: _infra,
-    auth: _auth,
+    watchTransport: _watch.transport,
   );
+  late final AccountModule _account = AccountModule(infra: _infra, auth: _auth);
 
   Future<bool> _uploadWatchHealthBatch(Map<String, dynamic> batch) async {
     final origin = await _auth.session.getAuthenticatedOrigin();

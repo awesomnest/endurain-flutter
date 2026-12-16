@@ -34,6 +34,8 @@ object WatchProtocol {
     const val HANDOFF_PATH_PREFIX = "/endurain/handoff/"
     const val ACK_PATH_PREFIX = "/endurain/ack/"
     const val SETTINGS_PATH = "/endurain/settings"
+    const val WATCH_INFO_PATH = "/endurain/watch_info"
+    const val WEAR_APK_CHANNEL_PATH = "/endurain/channel/wear_apk"
 
     const val FIT_HANDOFF_PATH_PREFIX = "/endurain/fit_handoff"
     const val FIT_ACK_PATH_PREFIX = "/endurain/fit_ack"
@@ -48,6 +50,28 @@ object WatchProtocol {
     const val KEY_VERSION = "version"
     const val KEY_PAYLOAD = "payload"
     const val KEY_HEALTH_DAY = "day_key"
+
+    /** Keys carried on [WATCH_INFO_PATH] Data Layer items published by the watch. */
+    const val KEY_WATCH_VERSION_NAME = "appVersionName"
+    const val KEY_WATCH_VERSION_CODE = "appVersionCode"
+    const val KEY_WATCH_CAN_INSTALL_PACKAGES = "canInstallPackages"
+    const val KEY_WATCH_INSTALL_STATE = "installState"
+    const val KEY_WATCH_INSTALL_MESSAGE = "installMessage"
+    const val KEY_WATCH_UPDATED_AT_MS = "updatedAtMs"
+
+    /** Values for [KEY_WATCH_INSTALL_STATE]. */
+    const val INSTALL_STATE_IDLE = "idle"
+    const val INSTALL_STATE_RECEIVING = "receiving"
+    const val INSTALL_STATE_PENDING_CONFIRM = "pending_confirm"
+    const val INSTALL_STATE_INSTALLED = "installed"
+    const val INSTALL_STATE_PERMISSION_REQUIRED = "permission_required"
+    const val INSTALL_STATE_FAILED = "failed"
+
+    /** Offset added to the Flutter build number in `android/wear/build.gradle.kts`. */
+    const val WEAR_VERSION_CODE_OFFSET = 1_000_000L
+
+    /** Largest Wear OS APK accepted over [WEAR_APK_CHANNEL_PATH]. */
+    const val MAX_WEAR_APK_BYTES = 128L * 1024L * 1024L
 
     /** Metadata keys carried on `/endurain/fit_handoff/<hex>` Data Layer items. */
     const val KEY_FIT_SESSION_ID = "session_id"
@@ -162,6 +186,28 @@ object WatchProtocol {
         } catch (_: DateTimeParseException) {
             null
         }
+
+    /**
+     * Recovers the Flutter build number from a Wear OS [versionCode] offset by
+     * [WEAR_VERSION_CODE_OFFSET] (`android/wear/build.gradle.kts`).
+     */
+    fun wearBuildNumber(versionCode: Long): Int? =
+        when {
+            versionCode > WEAR_VERSION_CODE_OFFSET -> (versionCode - WEAR_VERSION_CODE_OFFSET).toInt()
+            versionCode > 0L -> versionCode.toInt()
+            else -> null
+        }
+
+    /**
+     * Formats a Wear OS [versionName] and [versionCode] as `<versionName>+<build>`
+     * so it compares directly with GitHub Release tags (`vX.Y.Z+BUILD`).
+     */
+    fun formatWatchVersionLabel(versionName: String?, versionCode: Long): String? {
+        val trimmed = versionName?.trim()?.takeIf { it.isNotEmpty() } ?: return null
+        if ('+' in trimmed) return trimmed
+        val build = wearBuildNumber(versionCode)
+        return if (build != null) "$trimmed+$build" else trimmed
+    }
 
     private val isoFormatter: DateTimeFormatter =
         DateTimeFormatter.ofPattern("yyyy-MM-dd'T'HH:mm:ss.SSS'Z'").withZone(ZoneOffset.UTC)

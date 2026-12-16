@@ -54,4 +54,8 @@
     <string name="complication_label">Последња вежба</string>
     <string name="complication_to_sync">За синхр.</string>
     <string name="heart_rate_description">Пулс %1$d откуцаја у минути</string>
+    <string name="update_notification_channel">Ажурирања апликације</string>
+    <string name="update_ready_title">tadej ажурирање је спремно</string>
+    <string name="update_ready_tap">Додирните за инсталацију</string>
+    <string name="update_failed_body">Инсталирање ажурирања није успело</string>
 </resources>

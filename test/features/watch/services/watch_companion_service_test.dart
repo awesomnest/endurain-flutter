@@ -4,6 +4,7 @@ import 'dart:typed_data';
 
 import 'package:endurain/core/diagnostics/diagnostics_service.dart';
 import 'package:endurain/features/activity/repositories/local_activity_repository.dart';
+import 'package:endurain/features/watch/models/watch_device_info.dart';
 import 'package:endurain/features/watch/models/watch_fit_handoff.dart';
 import 'package:endurain/features/watch/models/watch_health_handoff.dart';
 import 'package:endurain/features/watch/models/watch_link_status.dart';
@@ -62,6 +63,12 @@ class FakeWatchTransport implements WatchTransportAdapter {
 
   @override
   Future<WatchLinkStatus> linkStatus() async => status;
+
+  @override
+  Future<WatchDeviceInfo?> watchInfo() async => null;
+
+  @override
+  Future<void> pushWearApk(String filePath) async {}
 
   @override
   Future<List<WatchSessionHandoff>> drainPendingHandoffs() async {

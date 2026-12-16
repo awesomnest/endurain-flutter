@@ -54,4 +54,8 @@
     <string name="complication_label">Останнє тренування</string>
     <string name="complication_to_sync">До синхр.</string>
     <string name="heart_rate_description">Пульс %1$d ударів на хвилину</string>
+    <string name="update_notification_channel">Оновлення застосунку</string>
+    <string name="update_ready_title">Оновлення tadej готове</string>
+    <string name="update_ready_tap">Натисніть, щоб установити</string>
+    <string name="update_failed_body">Не вдалося встановити оновлення</string>
 </resources>

@@ -73,6 +73,18 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    override fun onResume() {
+        super.onResume()
+        val updater = (application as EndurainWearApplication).selfUpdater
+        updater.isAppInForeground = true
+        updater.publishCurrentInfoAsync()
+    }
+
+    override fun onPause() {
+        (application as EndurainWearApplication).selfUpdater.isAppInForeground = false
+        super.onPause()
+    }
+
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)

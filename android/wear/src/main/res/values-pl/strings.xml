@@ -54,4 +54,8 @@
     <string name="complication_label">Ostatni trening</string>
     <string name="complication_to_sync">Do synchr.</string>
     <string name="heart_rate_description">Tętno %1$d uderzeń na minutę</string>
+    <string name="update_notification_channel">Aktualizacje aplikacji</string>
+    <string name="update_ready_title">Aktualizacja tadej jest gotowa</string>
+    <string name="update_ready_tap">Dotknij, aby zainstalować</string>
+    <string name="update_failed_body">Nie udało się zainstalować aktualizacji</string>
 </resources>

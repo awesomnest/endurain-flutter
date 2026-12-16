@@ -24,6 +24,35 @@ class WatchCompanionPreferences {
   final String? directUploadApiKey;
   final bool passiveHealthEnabled;
   final Set<String> pushedRouteIds;
+
+  /// Validates HR thresholds and optional Home-LAN direct upload URL scheme.
+  static String? validateSettings({
+    required int? maxHr,
+    required int? restingHr,
+    required String? directUploadUrl,
+  }) {
+    if (maxHr != null && (maxHr < 80 || maxHr > 250)) {
+      return 'Max HR must be between 80 and 250 bpm.';
+    }
+    if (restingHr != null && (restingHr < 25 || restingHr > 150)) {
+      return 'Resting HR must be between 25 and 150 bpm.';
+    }
+    if (maxHr != null && restingHr != null && restingHr >= maxHr) {
+      return 'Resting HR must be lower than Max HR.';
+    }
+    final trimmedUrl = directUploadUrl?.trim() ?? '';
+    if (trimmedUrl.isNotEmpty) {
+      final parsed = Uri.tryParse(trimmedUrl);
+      final validScheme =
+          parsed != null &&
+          (parsed.scheme == 'http' || parsed.scheme == 'https') &&
+          parsed.host.isNotEmpty;
+      if (!validScheme) {
+        return 'Direct upload URL must start with http:// or https://.';
+      }
+    }
+    return null;
+  }
 }
 
 /// Persists HR zone thresholds, optional Home-LAN direct upload credentials,

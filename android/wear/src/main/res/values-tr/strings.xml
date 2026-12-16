@@ -54,4 +54,8 @@
     <string name="complication_label">Son antrenman</string>
     <string name="complication_to_sync">Eşitlenecek</string>
     <string name="heart_rate_description">Kalp atış hızı dakikada %1$d atım</string>
+    <string name="update_notification_channel">Uygulama güncellemeleri</string>
+    <string name="update_ready_title">tadej güncellemesi hazır</string>
+    <string name="update_ready_tap">Yüklemek için dokunun</string>
+    <string name="update_failed_body">Güncelleme yüklenemedi</string>
 </resources>

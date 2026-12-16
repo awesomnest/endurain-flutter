@@ -1,3 +1,4 @@
+import 'package:endurain/features/watch/models/watch_device_info.dart';
 import 'package:endurain/features/watch/models/watch_fit_handoff.dart';
 import 'package:endurain/features/watch/models/watch_health_handoff.dart';
 import 'package:endurain/features/watch/models/watch_link_status.dart';
@@ -22,6 +23,16 @@ abstract class WatchTransportAdapter {
 
   /// Current reachability of the paired companion watch.
   Future<WatchLinkStatus> linkStatus();
+
+  /// Reads the paired Wear OS watch's installed version and OTA install
+  /// readiness, or returns `null` when unavailable/unsupported.
+  Future<WatchDeviceInfo?> watchInfo() async => null;
+
+  /// Streams the verified Wear OS APK at [filePath] to the paired watch over
+  /// the Wearable Data Layer `ChannelClient`.
+  Future<void> pushWearApk(String filePath) async {
+    throw UnsupportedError('Wear OS APK streaming is not supported.');
+  }
 
   /// Returns every session the watch has handed over and that the phone has
   /// not yet acknowledged.
@@ -75,6 +86,14 @@ class UnsupportedWatchTransport implements WatchTransportAdapter {
 
   @override
   Future<WatchLinkStatus> linkStatus() async => WatchLinkStatus.unsupported;
+
+  @override
+  Future<WatchDeviceInfo?> watchInfo() async => null;
+
+  @override
+  Future<void> pushWearApk(String filePath) async {
+    throw UnsupportedError('Wear OS APK streaming is not supported.');
+  }
 
   @override
   Future<List<WatchSessionHandoff>> drainPendingHandoffs() async =>

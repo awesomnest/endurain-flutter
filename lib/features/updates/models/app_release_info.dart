@@ -120,6 +120,8 @@ class AppReleaseInfo {
     this.phoneApkSizeBytes,
     this.phoneApkSha256,
     this.wearApkUrl,
+    this.wearApkSizeBytes,
+    this.wearApkSha256,
   });
 
   final String tagName;
@@ -130,4 +132,6 @@ class AppReleaseInfo {
   final int? phoneApkSizeBytes;
   final String? phoneApkSha256;
   final String? wearApkUrl;
+  final int? wearApkSizeBytes;
+  final String? wearApkSha256;
 }

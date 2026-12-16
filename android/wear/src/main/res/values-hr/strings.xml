@@ -54,4 +54,8 @@
     <string name="complication_label">Zadnja vježba</string>
     <string name="complication_to_sync">Za sink.</string>
     <string name="heart_rate_description">Puls %1$d otkucaja u minuti</string>
+    <string name="update_notification_channel">Ažuriranja aplikacije</string>
+    <string name="update_ready_title">Ažuriranje za tadej je spremno</string>
+    <string name="update_ready_tap">Dodirnite za instalaciju</string>
+    <string name="update_failed_body">Instalacija ažuriranja nije uspjela</string>
 </resources>

@@ -54,4 +54,8 @@
     <string name="complication_label">Últim entrenament</string>
     <string name="complication_to_sync">Pendents</string>
     <string name="heart_rate_description">Freqüència cardíaca: %1$d batecs per minut</string>
+    <string name="update_notification_channel">Actualitzacions de l\'aplicació</string>
+    <string name="update_ready_title">Actualització de tadej a punt</string>
+    <string name="update_ready_tap">Toca per instal·lar</string>
+    <string name="update_failed_body">No s\'ha pogut instal·lar l\'actualització</string>
 </resources>

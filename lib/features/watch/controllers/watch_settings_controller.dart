@@ -2,17 +2,20 @@ import 'dart:async';
 
 import 'package:endurain/features/activity/models/local_activity_record.dart';
 import 'package:endurain/features/activity/repositories/local_activity_repository.dart';
+import 'package:endurain/features/watch/models/watch_device_info.dart';
 import 'package:endurain/features/watch/models/watch_link_status.dart';
 import 'package:endurain/features/watch/models/watch_settings.dart';
 import 'package:endurain/features/watch/models/watch_transport_event.dart';
 import 'package:endurain/features/watch/repositories/watch_settings_repository.dart';
+import 'package:endurain/features/watch/services/watch_companion_service.dart';
 import 'package:endurain/features/watch/services/watch_route_service.dart';
 import 'package:endurain/features/watch/services/watch_transport_adapter.dart';
 import 'package:endurain/shared/state/safe_notifier.dart';
 
-/// State and actions for `WatchSettingsScreen`: live watch link status, HR
-/// zone thresholds, optional Home-LAN direct upload credentials, and pushing
-/// local GPX activities as simplified watch breadcrumb routes.
+/// State and actions for `WatchSettingsScreen`: live watch link status and
+/// installed version, HR zone thresholds, optional Home-LAN direct upload
+/// credentials, manual watch handoff sync, and pushing local GPX activities as
+/// simplified watch breadcrumb routes.
 class WatchSettingsController extends SafeNotifier {
   WatchSettingsController({
     required WatchTransportAdapter transport,
@@ -21,12 +24,14 @@ class WatchSettingsController extends SafeNotifier {
     required WatchSettingsRepository settingsRepository,
     Future<WatchSettings> Function()? readBaseSettings,
     Future<({int maxHr, int restingHr})?> Function()? fetchServerHrZones,
+    Future<WatchSyncSummary> Function()? syncPendingWatchData,
   }) : _transport = transport,
        _routeService = routeService,
        _localActivities = localActivities,
        _settingsRepository = settingsRepository,
        _readBaseSettings = readBaseSettings,
-       _fetchServerHrZones = fetchServerHrZones;
+       _fetchServerHrZones = fetchServerHrZones,
+       _syncPendingWatchData = syncPendingWatchData;
 
   static const int _routeActivityPageLimit = 50;
 
@@ -36,14 +41,17 @@ class WatchSettingsController extends SafeNotifier {
   final WatchSettingsRepository _settingsRepository;
   final Future<WatchSettings> Function()? _readBaseSettings;
   final Future<({int maxHr, int restingHr})?> Function()? _fetchServerHrZones;
+  final Future<WatchSyncSummary> Function()? _syncPendingWatchData;
 
   StreamSubscription<WatchTransportEvent>? _eventSubscription;
 
   bool _isLoaded = false;
   bool _isSaving = false;
   bool _isSyncingServerHrZones = false;
+  bool _isSyncingWatchData = false;
   String? _busyRouteId;
   WatchLinkStatus _linkStatus = WatchLinkStatus.unsupported;
+  WatchDeviceInfo? _watchInfo;
   int? _maxHr;
   int? _restingHr;
   String? _directUploadUrl;
@@ -57,9 +65,12 @@ class WatchSettingsController extends SafeNotifier {
   bool get isLoaded => _isLoaded;
   bool get isSaving => _isSaving;
   bool get isSyncingServerHrZones => _isSyncingServerHrZones;
+  bool get isSyncingWatchData => _isSyncingWatchData;
   bool get canSyncHrZonesFromServer => _fetchServerHrZones != null;
+  bool get canSyncWatchData => _syncPendingWatchData != null;
   String? get busyRouteId => _busyRouteId;
   WatchLinkStatus get linkStatus => _linkStatus;
+  WatchDeviceInfo? get watchInfo => _watchInfo;
   int? get maxHr => _maxHr;
   int? get restingHr => _restingHr;
   String? get directUploadUrl => _directUploadUrl;
@@ -80,6 +91,7 @@ class WatchSettingsController extends SafeNotifier {
         _transport.linkStatus(),
         _settingsRepository.load(),
         _loadLocalGpxActivities(),
+        _transport.watchInfo(),
       ]);
       if (isDisposed) {
         return;
@@ -93,6 +105,7 @@ class WatchSettingsController extends SafeNotifier {
       _passiveHealthEnabled = prefs.passiveHealthEnabled;
       _pushedRouteIds = Set<String>.of(prefs.pushedRouteIds);
       _gpxActivities = results[2]! as List<LocalActivityRecord>;
+      _watchInfo = results[3] as WatchDeviceInfo?;
       _errorMessage = null;
       if (_maxHr == null && _restingHr == null && _fetchServerHrZones != null) {
         await _autoPopulateHrZonesFromServer();
@@ -112,11 +125,15 @@ class WatchSettingsController extends SafeNotifier {
 
   Future<void> refreshLinkStatus() async {
     try {
-      final status = await _transport.linkStatus();
+      final results = await Future.wait<Object?>([
+        _transport.linkStatus(),
+        _transport.watchInfo(),
+      ]);
       if (isDisposed) {
         return;
       }
-      _linkStatus = status;
+      _linkStatus = results[0]! as WatchLinkStatus;
+      _watchInfo = results[1] as WatchDeviceInfo?;
       _errorMessage = null;
       notify();
     } catch (_) {
@@ -125,6 +142,46 @@ class WatchSettingsController extends SafeNotifier {
       }
       _errorMessage = 'Could not refresh watch connection status.';
       notify();
+    }
+  }
+
+  /// Drains pending workouts and daily passive health batches from the watch.
+  Future<bool> syncWatchDataNow() async {
+    final sync = _syncPendingWatchData;
+    if (sync == null || _isSyncingWatchData) {
+      return false;
+    }
+    _isSyncingWatchData = true;
+    _errorMessage = null;
+    _statusMessage = null;
+    notify();
+
+    try {
+      final summary = await sync();
+      final info = await _transport.watchInfo();
+      if (isDisposed) {
+        return true;
+      }
+      _watchInfo = info;
+      if (summary.ingested > 0 || summary.healthBatchesSynced > 0) {
+        _statusMessage =
+            'Synced ${summary.ingested} workout(s) and '
+            '${summary.healthBatchesSynced} health batch(es) from watch.';
+      } else {
+        _statusMessage =
+            'Watch is up to date — no pending workouts or health batches.';
+      }
+      return true;
+    } catch (_) {
+      if (!isDisposed) {
+        _errorMessage = 'Could not sync pending data from the watch.';
+      }
+      return false;
+    } finally {
+      if (!isDisposed) {
+        _isSyncingWatchData = false;
+        notify();
+      }
     }
   }
 
@@ -148,7 +205,7 @@ class WatchSettingsController extends SafeNotifier {
     String? directUploadApiKey,
     bool? passiveHealthEnabled,
   }) async {
-    final validationError = _validateSettings(
+    final validationError = WatchCompanionPreferences.validateSettings(
       maxHr: maxHr,
       restingHr: restingHr,
       directUploadUrl: directUploadUrl,
@@ -169,29 +226,12 @@ class WatchSettingsController extends SafeNotifier {
       final normalizedUrl = _normalizeOptionalText(directUploadUrl);
       final normalizedKey = _normalizeOptionalText(directUploadApiKey);
       final nextPassive = passiveHealthEnabled ?? _passiveHealthEnabled;
-      await _settingsRepository.saveSettings(
+      await _persistAndPublish(
         maxHr: maxHr,
         restingHr: restingHr,
         directUploadUrl: normalizedUrl,
         directUploadApiKey: normalizedKey,
         passiveHealthEnabled: nextPassive,
-      );
-      final base =
-          await _readBaseSettings?.call() ??
-          const WatchSettings(
-            autoPauseEnabled: false,
-            autoPauseDelaySeconds: 5,
-          );
-      await _transport.publishSettings(
-        WatchSettings(
-          autoPauseEnabled: base.autoPauseEnabled,
-          autoPauseDelaySeconds: base.autoPauseDelaySeconds,
-          maxHr: maxHr,
-          restingHr: restingHr,
-          directUploadUrl: normalizedUrl,
-          directUploadApiKey: normalizedKey,
-          passiveHealthEnabled: nextPassive,
-        ),
       );
       if (isDisposed) {
         return true;
@@ -219,50 +259,16 @@ class WatchSettingsController extends SafeNotifier {
   /// Fetches the latest athlete HR zone thresholds from the Endurain server,
   /// saves them locally, and immediately publishes them to the paired watch.
   Future<bool> syncHrZonesFromServer() async {
-    final fetch = _fetchServerHrZones;
-    if (fetch == null || _isSyncingServerHrZones || _isSaving) {
+    if (_fetchServerHrZones == null || _isSyncingServerHrZones || _isSaving) {
       return false;
     }
-
     _isSyncingServerHrZones = true;
     _errorMessage = null;
     _statusMessage = null;
     notify();
 
     try {
-      final zones = await fetch();
-      if (isDisposed) {
-        return false;
-      }
-      if (zones == null) {
-        _errorMessage = 'No athlete HR settings found on server.';
-        return false;
-      }
-      final validationError = _validateSettings(
-        maxHr: zones.maxHr,
-        restingHr: zones.restingHr,
-        directUploadUrl: _directUploadUrl,
-      );
-      if (validationError != null) {
-        _errorMessage = validationError;
-        return false;
-      }
-      await _persistAndPublishHrZones(
-        maxHr: zones.maxHr,
-        restingHr: zones.restingHr,
-      );
-      if (isDisposed) {
-        return true;
-      }
-      _maxHr = zones.maxHr;
-      _restingHr = zones.restingHr;
-      _statusMessage = 'HR zones synced from server and sent to watch.';
-      return true;
-    } catch (_) {
-      if (!isDisposed) {
-        _errorMessage = 'Could not sync HR zones from server.';
-      }
-      return false;
+      return await _applyFetchedServerHrZones(silent: false);
     } finally {
       if (!isDisposed) {
         _isSyncingServerHrZones = false;
@@ -272,44 +278,67 @@ class WatchSettingsController extends SafeNotifier {
   }
 
   Future<void> _autoPopulateHrZonesFromServer() async {
+    await _applyFetchedServerHrZones(silent: true);
+  }
+
+  Future<bool> _applyFetchedServerHrZones({required bool silent}) async {
     try {
       final zones = await _fetchServerHrZones?.call();
-      if (isDisposed || zones == null) {
-        return;
+      if (isDisposed) {
+        return false;
       }
-      final validationError = _validateSettings(
+      if (zones == null) {
+        if (!silent) {
+          _errorMessage = 'No athlete HR settings found on server.';
+        }
+        return false;
+      }
+      final validationError = WatchCompanionPreferences.validateSettings(
         maxHr: zones.maxHr,
         restingHr: zones.restingHr,
         directUploadUrl: _directUploadUrl,
       );
       if (validationError != null) {
-        return;
+        if (!silent) {
+          _errorMessage = validationError;
+        }
+        return false;
       }
-      await _persistAndPublishHrZones(
+      await _persistAndPublish(
         maxHr: zones.maxHr,
         restingHr: zones.restingHr,
+        directUploadUrl: _directUploadUrl,
+        directUploadApiKey: _directUploadApiKey,
+        passiveHealthEnabled: _passiveHealthEnabled,
       );
       if (isDisposed) {
-        return;
+        return true;
       }
       _maxHr = zones.maxHr;
       _restingHr = zones.restingHr;
       _statusMessage = 'HR zones synced from server and sent to watch.';
+      return true;
     } catch (_) {
-      // Best-effort on load (guest mode, offline, or unconfigured server).
+      if (!silent && !isDisposed) {
+        _errorMessage = 'Could not sync HR zones from server.';
+      }
+      return false;
     }
   }
 
-  Future<void> _persistAndPublishHrZones({
-    required int maxHr,
-    required int restingHr,
+  Future<void> _persistAndPublish({
+    required int? maxHr,
+    required int? restingHr,
+    required String? directUploadUrl,
+    required String? directUploadApiKey,
+    required bool passiveHealthEnabled,
   }) async {
     await _settingsRepository.saveSettings(
       maxHr: maxHr,
       restingHr: restingHr,
-      directUploadUrl: _directUploadUrl,
-      directUploadApiKey: _directUploadApiKey,
-      passiveHealthEnabled: _passiveHealthEnabled,
+      directUploadUrl: directUploadUrl,
+      directUploadApiKey: directUploadApiKey,
+      passiveHealthEnabled: passiveHealthEnabled,
     );
     final base =
         await _readBaseSettings?.call() ??
@@ -320,9 +349,9 @@ class WatchSettingsController extends SafeNotifier {
         autoPauseDelaySeconds: base.autoPauseDelaySeconds,
         maxHr: maxHr,
         restingHr: restingHr,
-        directUploadUrl: _directUploadUrl,
-        directUploadApiKey: _directUploadApiKey,
-        passiveHealthEnabled: _passiveHealthEnabled,
+        directUploadUrl: directUploadUrl,
+        directUploadApiKey: directUploadApiKey,
+        passiveHealthEnabled: passiveHealthEnabled,
       ),
     );
   }
@@ -340,7 +369,7 @@ class WatchSettingsController extends SafeNotifier {
 
     try {
       final gpx = await _localActivities.readGpxContents(record);
-      final routeName = _routeNameFor(record);
+      final routeName = WatchRouteService.formatActivityRouteName(record);
       final pointCount = await _routeService.pushGpxRoute(
         id: record.id,
         name: routeName,
@@ -418,47 +447,9 @@ class WatchSettingsController extends SafeNotifier {
     return result;
   }
 
-  String? _validateSettings({
-    required int? maxHr,
-    required int? restingHr,
-    required String? directUploadUrl,
-  }) {
-    if (maxHr != null && (maxHr < 80 || maxHr > 250)) {
-      return 'Max HR must be between 80 and 250 bpm.';
-    }
-    if (restingHr != null && (restingHr < 25 || restingHr > 150)) {
-      return 'Resting HR must be between 25 and 150 bpm.';
-    }
-    if (maxHr != null && restingHr != null && restingHr >= maxHr) {
-      return 'Resting HR must be lower than Max HR.';
-    }
-    final trimmedUrl = directUploadUrl?.trim() ?? '';
-    if (trimmedUrl.isNotEmpty) {
-      final parsed = Uri.tryParse(trimmedUrl);
-      final validScheme =
-          parsed != null &&
-          (parsed.scheme == 'http' || parsed.scheme == 'https') &&
-          parsed.host.isNotEmpty;
-      if (!validScheme) {
-        return 'Direct upload URL must start with http:// or https://.';
-      }
-    }
-    return null;
-  }
-
   String? _normalizeOptionalText(String? value) {
     final trimmed = value?.trim();
     return trimmed != null && trimmed.isNotEmpty ? trimmed : null;
-  }
-
-  String _routeNameFor(LocalActivityRecord record) {
-    final date = record.startedAt.toLocal();
-    final month = date.month.toString().padLeft(2, '0');
-    final day = date.day.toString().padLeft(2, '0');
-    final km = (record.distanceMeters / 1000).toStringAsFixed(1);
-    final sport = record.activityType.apiValue;
-    final label = '${sport[0].toUpperCase()}${sport.substring(1)}';
-    return '$label ${date.year}-$month-$day ($km km)';
   }
 
   void _handleTransportEvent(WatchTransportEvent event) {
@@ -466,7 +457,20 @@ class WatchSettingsController extends SafeNotifier {
         event.linkStatus != null) {
       _linkStatus = event.linkStatus!;
       notify();
+      unawaited(_refreshWatchInfoQuietly());
+    } else if (event.type == WatchTransportEventType.watchInfoChanged) {
+      unawaited(_refreshWatchInfoQuietly());
     }
+  }
+
+  Future<void> _refreshWatchInfoQuietly() async {
+    try {
+      final info = await _transport.watchInfo();
+      if (!isDisposed) {
+        _watchInfo = info;
+        notify();
+      }
+    } catch (_) {}
   }
 
   @override

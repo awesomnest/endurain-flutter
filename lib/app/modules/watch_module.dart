@@ -33,6 +33,9 @@ class WatchModule {
 
   late final WatchTransportAdapter _transport = createTransportAdapter();
 
+  /// Shared watch transport adapter used by companion sync and OTA watch updates.
+  WatchTransportAdapter get transport => _transport;
+
   /// Durable record of ingested watch sessions, used for deduplication and
   /// to let Health Sync skip workouts a watch session already covers.
   late final WatchIngestionLedger ledger = WatchIngestionLedger(
@@ -77,6 +80,7 @@ class WatchModule {
       settingsRepository: settingsRepository,
       readBaseSettings: _readBaseSettings,
       fetchServerHrZones: _fetchServerHrZones,
+      syncPendingWatchData: companion.syncPendingSessions,
     );
   }
 

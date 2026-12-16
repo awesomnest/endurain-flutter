@@ -5,6 +5,7 @@ import 'package:endurain/features/activity/models/activity_type.dart';
 import 'package:endurain/features/activity/models/local_activity_record.dart';
 import 'package:endurain/features/activity/repositories/local_activity_repository.dart';
 import 'package:endurain/features/watch/controllers/watch_settings_controller.dart';
+import 'package:endurain/features/watch/models/watch_device_info.dart';
 import 'package:endurain/features/watch/models/watch_fit_handoff.dart';
 import 'package:endurain/features/watch/models/watch_health_handoff.dart';
 import 'package:endurain/features/watch/models/watch_link_status.dart';
@@ -13,6 +14,7 @@ import 'package:endurain/features/watch/models/watch_settings.dart';
 import 'package:endurain/features/watch/models/watch_transport_event.dart';
 import 'package:endurain/features/watch/repositories/watch_settings_repository.dart';
 import 'package:endurain/features/watch/screens/watch_settings_screen.dart';
+import 'package:endurain/features/watch/services/watch_companion_service.dart';
 import 'package:endurain/features/watch/services/watch_route_service.dart';
 import 'package:endurain/features/watch/services/watch_transport_adapter.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
@@ -24,6 +26,7 @@ import '../../../helpers/widget_test_app.dart';
 
 class _FakeTransport implements WatchTransportAdapter {
   WatchLinkStatus status = WatchLinkStatus.connected;
+  WatchDeviceInfo? info;
   final controller = StreamController<WatchTransportEvent>.broadcast();
   final List<WatchSettings> published = <WatchSettings>[];
   final Map<String, ({String name, String pointsJson})> pushedRoutes =
@@ -35,6 +38,12 @@ class _FakeTransport implements WatchTransportAdapter {
 
   @override
   Future<WatchLinkStatus> linkStatus() async => status;
+
+  @override
+  Future<WatchDeviceInfo?> watchInfo() async => info;
+
+  @override
+  Future<void> pushWearApk(String filePath) async {}
 
   @override
   Future<List<WatchSessionHandoff>> drainPendingHandoffs() async => const [];
@@ -413,6 +422,66 @@ void main() {
       shouldThrow = true;
       expect(await controller.syncHrZonesFromServer(), isFalse);
       expect(controller.errorMessage, 'Could not sync HR zones from server.');
+    },
+  );
+
+  testWidgets(
+    'displays installed watch version, update shortcut, and manual watch data sync',
+    (tester) async {
+      transport.info = const WatchDeviceInfo(
+        versionName: '0.12.6',
+        versionCode: 1000031,
+        canInstallPackages: true,
+        installState: WatchInstallState.idle,
+      );
+      var syncCalls = 0;
+      var openedUpdates = false;
+      final updateNotifier = ValueNotifier<bool>(true);
+      addTearDown(updateNotifier.dispose);
+
+      final controller = WatchSettingsController(
+        transport: transport,
+        routeService: WatchRouteService(transport: transport),
+        localActivities: localActivities,
+        settingsRepository: settingsRepository,
+        syncPendingWatchData: () async {
+          syncCalls++;
+          return const WatchSyncSummary(ingested: 2, healthBatchesSynced: 1);
+        },
+      );
+      addTearDown(controller.dispose);
+
+      await tester.pumpWidget(
+        TestMaterialApp(
+          child: WatchSettingsScreen(
+            controller: controller,
+            watchUpdateListenable: updateNotifier,
+            isWatchUpdateAvailable: () => updateNotifier.value,
+            watchTargetVersionTag: () => 'v0.13.0+33',
+            onOpenUpdates: () => openedUpdates = true,
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text('Watch App Version: 0.12.6+31'), findsOneWidget);
+      expect(find.text('Update Watch (v0.13.0+33)'), findsOneWidget);
+
+      await tester.tap(
+        find.byKey(const ValueKey<String>('watch-open-updates-button')),
+      );
+      await tester.pumpAndSettle();
+      expect(openedUpdates, isTrue);
+
+      await tester.tap(
+        find.byKey(const ValueKey<String>('watch-sync-now-button')),
+      );
+      await tester.pumpAndSettle();
+      expect(syncCalls, 1);
+      expect(
+        find.text('Synced 2 workout(s) and 1 health batch(es) from watch.'),
+        findsOneWidget,
+      );
     },
   );
 }

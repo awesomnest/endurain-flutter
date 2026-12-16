@@ -54,4 +54,8 @@
     <string name="complication_label">Viimane treening</string>
     <string name="complication_to_sync">Sünkr.</string>
     <string name="heart_rate_description">Pulss %1$d lööki minutis</string>
+    <string name="update_notification_channel">Rakenduse uuendused</string>
+    <string name="update_ready_title">tadej uuendus on valmis</string>
+    <string name="update_ready_tap">Puuduta installimiseks</string>
+    <string name="update_failed_body">Uuendust ei saanud installida</string>
 </resources>

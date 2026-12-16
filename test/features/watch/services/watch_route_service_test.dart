@@ -1,5 +1,6 @@
 import 'dart:convert';
 
+import 'package:endurain/features/watch/models/watch_device_info.dart';
 import 'package:endurain/features/watch/models/watch_fit_handoff.dart';
 import 'package:endurain/features/watch/models/watch_health_handoff.dart';
 import 'package:endurain/features/watch/models/watch_link_status.dart';
@@ -21,6 +22,12 @@ class _RecordingRouteTransport implements WatchTransportAdapter {
 
   @override
   Future<WatchLinkStatus> linkStatus() async => WatchLinkStatus.connected;
+
+  @override
+  Future<WatchDeviceInfo?> watchInfo() async => null;
+
+  @override
+  Future<void> pushWearApk(String filePath) async {}
 
   @override
   Future<List<WatchSessionHandoff>> drainPendingHandoffs() async => const [];

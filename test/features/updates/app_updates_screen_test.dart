@@ -3,12 +3,22 @@ import 'dart:async';
 import 'package:endurain/core/services/platform/package_info_service.dart';
 import 'package:endurain/core/theme/app_theme.dart';
 import 'package:endurain/features/updates/controllers/app_update_controller.dart';
+import 'package:endurain/features/updates/controllers/watch_apk_update_controller.dart';
 import 'package:endurain/features/updates/models/app_release_info.dart';
 import 'package:endurain/features/updates/repositories/app_update_preferences_repository.dart';
 import 'package:endurain/features/updates/screens/app_updates_screen.dart';
 import 'package:endurain/features/updates/services/android_apk_installer.dart';
 import 'package:endurain/features/updates/services/github_release_service.dart';
 import 'package:endurain/features/updates/widgets/update_available_banner.dart';
+import 'package:endurain/features/watch/models/watch_device_info.dart';
+import 'package:endurain/features/watch/models/watch_fit_handoff.dart';
+import 'package:endurain/features/watch/models/watch_health_handoff.dart';
+import 'package:endurain/features/watch/models/watch_link_status.dart';
+import 'package:endurain/features/watch/models/watch_session_handoff.dart';
+import 'package:endurain/features/watch/models/watch_settings.dart';
+import 'package:endurain/features/watch/models/watch_transport_event.dart';
+import 'package:endurain/features/watch/services/watch_transport_adapter.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:package_info_plus/package_info_plus.dart';
@@ -18,15 +28,21 @@ import '../../helpers/fake_url_launcher_service.dart';
 import '../../helpers/widget_test_app.dart';
 
 class _FakePackageInfoService extends PackageInfoService {
-  const _FakePackageInfoService();
+  const _FakePackageInfoService({
+    this.version = '0.12.4',
+    this.buildNumber = '27',
+  });
+
+  final String version;
+  final String buildNumber;
 
   @override
   Future<PackageInfo> fromPlatform() async {
     return PackageInfo(
       appName: 'tadej',
       packageName: 'com.endurain.endurain',
-      version: '0.12.4',
-      buildNumber: '27',
+      version: version,
+      buildNumber: buildNumber,
     );
   }
 }
@@ -51,6 +67,74 @@ class _FakeGitHubReleaseService extends GitHubReleaseService {
     }
     onProgress(1.0);
     return '/tmp/updates/tadej-${release.tagName}.apk';
+  }
+
+  @override
+  Future<String> downloadWearApk(
+    AppReleaseInfo release, {
+    required void Function(double progress) onProgress,
+  }) async {
+    onProgress(0.5);
+    onProgress(1.0);
+    return '/tmp/updates/tadej-wear-${release.tagName}.apk';
+  }
+}
+
+class _FakeWatchTransport implements WatchTransportAdapter {
+  WatchLinkStatus status = WatchLinkStatus.connected;
+  WatchDeviceInfo? info;
+  final List<String> pushedApkPaths = <String>[];
+  final controller = StreamController<WatchTransportEvent>.broadcast();
+
+  @override
+  Stream<WatchTransportEvent> get events => controller.stream;
+
+  @override
+  Future<WatchLinkStatus> linkStatus() async => status;
+
+  @override
+  Future<WatchDeviceInfo?> watchInfo() async => info;
+
+  @override
+  Future<void> pushWearApk(String filePath) async {
+    pushedApkPaths.add(filePath);
+  }
+
+  @override
+  Future<List<WatchSessionHandoff>> drainPendingHandoffs() async => const [];
+
+  @override
+  Future<void> acknowledgeHandoff(String sessionId) async {}
+
+  @override
+  Future<List<WatchFitHandoff>> drainPendingFitHandoffs() async => const [];
+
+  @override
+  Future<void> acknowledgeFitHandoff(String sessionId) async {}
+
+  @override
+  Future<List<WatchHealthHandoff>> drainPendingHealthHandoffs() async =>
+      const [];
+
+  @override
+  Future<void> acknowledgeHealthHandoff(String dayKey) async {}
+
+  @override
+  Future<void> publishSettings(WatchSettings settings) async {}
+
+  @override
+  Future<void> pushRoute({
+    required String id,
+    required String name,
+    required String pointsJson,
+  }) async {}
+
+  @override
+  Future<void> deleteRoute(String id) async {}
+
+  @override
+  Future<void> dispose() async {
+    await controller.close();
   }
 }
 
@@ -175,6 +259,67 @@ void main() {
 
       expect(find.text('Update available (v0.13.0+28)'), findsNothing);
     });
+
+    testWidgets(
+      'shows watch-only update prompt when phone is already up to date but paired watch is outdated',
+      (tester) async {
+        final releaseService = _FakeGitHubReleaseService(
+          release: _sampleRelease,
+        );
+        final watchTransport = _FakeWatchTransport()
+          ..info = const WatchDeviceInfo(
+            versionName: '0.12.4',
+            versionCode: 1000027,
+            canInstallPackages: true,
+            installState: WatchInstallState.idle,
+          );
+        addTearDown(watchTransport.dispose);
+
+        final controller = AppUpdateController(
+          releaseService: releaseService,
+          installer: _FakeApkInstaller(),
+          preferences: AppUpdatePreferencesRepository(
+            preferences: FakePreferencesStore(),
+          ),
+          packageInfo: const _FakePackageInfoService(
+            version: '0.13.0',
+            buildNumber: '28',
+          ),
+        );
+        addTearDown(controller.dispose);
+
+        final watchController = WatchApkUpdateController(
+          releaseService: releaseService,
+          watchTransport: watchTransport,
+          readLatestRelease: () => controller.latestRelease,
+          readPhoneVersionLabel: () => controller.currentVersionLabel,
+          releaseListenable: controller,
+          isAndroidOverride: true,
+        );
+        addTearDown(watchController.dispose);
+
+        await controller.loadInstalledVersion();
+        await watchController.load();
+
+        var openedUpdates = false;
+        await tester.pumpWidget(
+          TestScaffoldApp(
+            child: UpdateAvailableBanner(
+              controller: controller,
+              watchController: watchController,
+              onOpenUpdates: () => openedUpdates = true,
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        expect(find.text('Watch update available (0.13.0+28)'), findsOneWidget);
+        expect(find.textContaining('0.12.4+27'), findsOneWidget);
+        await tester.tap(find.text('Update Watch'));
+        await tester.pumpAndSettle();
+        expect(openedUpdates, isTrue);
+      },
+    );
   });
 
   group('AppUpdatesScreen', () {
@@ -262,6 +407,117 @@ void main() {
         await tester.tap(find.text('Install Downloaded Update'));
         await tester.pumpAndSettle();
         expect(installer.installedPaths, ['/tmp/updates/tadej-v0.13.0+28.apk']);
+      },
+    );
+
+    testWidgets(
+      'pushes Wear OS APK over Bluetooth and copies one-time ADB command when permission is missing',
+      (tester) async {
+        String? clipboardText;
+        tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+          SystemChannels.platform,
+          (call) async {
+            if (call.method == 'Clipboard.setData') {
+              final map = call.arguments as Map<Object?, Object?>;
+              clipboardText = map['text'] as String?;
+            }
+            return null;
+          },
+        );
+        addTearDown(() {
+          tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+            SystemChannels.platform,
+            null,
+          );
+        });
+
+        final releaseService = _FakeGitHubReleaseService(
+          release: _sampleRelease,
+        );
+        final watchTransport = _FakeWatchTransport()
+          ..info = const WatchDeviceInfo(
+            versionName: '0.12.4',
+            versionCode: 1000027,
+            canInstallPackages: false,
+            installState: WatchInstallState.idle,
+          );
+        addTearDown(watchTransport.dispose);
+
+        final controller = AppUpdateController(
+          releaseService: releaseService,
+          installer: _FakeApkInstaller(),
+          preferences: AppUpdatePreferencesRepository(
+            preferences: FakePreferencesStore(),
+          ),
+          packageInfo: const _FakePackageInfoService(
+            version: '0.13.0',
+            buildNumber: '28',
+          ),
+        );
+        addTearDown(controller.dispose);
+
+        final watchController = WatchApkUpdateController(
+          releaseService: releaseService,
+          watchTransport: watchTransport,
+          readLatestRelease: () => controller.latestRelease,
+          readPhoneVersionLabel: () => controller.currentVersionLabel,
+          ensureReleaseLoaded: () async {
+            await controller.checkNow();
+            return controller.latestRelease;
+          },
+          releaseListenable: controller,
+          isAndroidOverride: true,
+        );
+        addTearDown(watchController.dispose);
+
+        await tester.pumpWidget(
+          TestMaterialApp(
+            child: AppUpdatesScreen(
+              controller: controller,
+              watchController: watchController,
+              urlLauncher: FakeUrlLauncherService(launched: true),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        expect(find.text('Wear OS Watch Update Available'), findsOneWidget);
+        expect(find.text('Watch Version: 0.12.4+27'), findsOneWidget);
+        expect(find.text('One-Time Wear OS Permission'), findsOneWidget);
+
+        final copyButton = find.byKey(
+          const ValueKey<String>('wear-ota-copy-adb-button'),
+        );
+        await tester.ensureVisible(copyButton);
+        await tester.pumpAndSettle();
+        await tester.tap(copyButton);
+        await tester.pumpAndSettle();
+
+        expect(clipboardText, WatchApkUpdateController.adbGrantCommand);
+        expect(find.text('Copied ADB Command'), findsOneWidget);
+
+        // Grant watch install permission and tap Update Watch over Bluetooth.
+        watchTransport.info = const WatchDeviceInfo(
+          versionName: '0.12.4',
+          versionCode: 1000027,
+          canInstallPackages: true,
+          installState: WatchInstallState.idle,
+        );
+        final pushButton = find.byKey(
+          const ValueKey<String>('wear-ota-push-button'),
+        );
+        await tester.ensureVisible(pushButton);
+        await tester.pumpAndSettle();
+        await tester.tap(pushButton);
+        await tester.pumpAndSettle();
+
+        expect(watchTransport.pushedApkPaths, [
+          '/tmp/updates/tadej-wear-v0.13.0+28.apk',
+        ]);
+        expect(
+          find.textContaining('Package transferred to watch'),
+          findsOneWidget,
+        );
       },
     );
   });

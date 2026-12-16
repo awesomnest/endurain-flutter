@@ -3,22 +3,26 @@ import 'dart:async';
 import 'package:cupertino_ui/cupertino_ui.dart';
 import 'package:endurain/core/constants/ui_constants.dart';
 import 'package:endurain/features/watch/controllers/watch_settings_controller.dart';
-import 'package:endurain/features/watch/models/watch_link_status.dart';
+import 'package:endurain/features/watch/widgets/watch_link_status_section.dart';
 import 'package:endurain/features/watch/widgets/watch_route_pusher_section.dart';
 import 'package:endurain/shared/adaptive/adaptive.dart';
 import 'package:endurain/shared/layout/readable_content.dart';
 import 'package:endurain/shared/state/owned_controllers.dart';
 import 'package:material_ui/material_ui.dart';
 
-/// Companion-watch configuration screen: displays live watch link status,
-/// 24/7 passive health tracking toggle, HR zone thresholds, optional Home-LAN
-/// direct Wi-Fi upload credentials, and a GPX route pusher.
+/// Companion-watch configuration screen: displays live watch link status and
+/// installed version, 24/7 passive health tracking toggle, HR zone thresholds,
+/// optional Home-LAN direct Wi-Fi upload credentials, and a GPX route pusher.
 class WatchSettingsScreen extends StatefulWidget {
   const WatchSettingsScreen({
     super.key,
     this.controller,
     this.createController,
     this.onOpenWellness,
+    this.watchUpdateListenable,
+    this.isWatchUpdateAvailable,
+    this.watchTargetVersionTag,
+    this.onOpenUpdates,
   }) : assert(
          controller != null || createController != null,
          'Pass a controller or a factory for one.',
@@ -27,6 +31,10 @@ class WatchSettingsScreen extends StatefulWidget {
   final WatchSettingsController? controller;
   final WatchSettingsController Function()? createController;
   final VoidCallback? onOpenWellness;
+  final Listenable? watchUpdateListenable;
+  final bool Function()? isWatchUpdateAvailable;
+  final String? Function()? watchTargetVersionTag;
+  final VoidCallback? onOpenUpdates;
 
   @override
   State<WatchSettingsScreen> createState() => _WatchSettingsScreenState();
@@ -51,16 +59,24 @@ class _WatchSettingsScreenState extends State<WatchSettingsScreen>
       () => widget.createController!(),
       onChanged: _onControllerChanged,
     );
+    widget.watchUpdateListenable?.addListener(_onWatchUpdateChanged);
     unawaited(_controller.load());
   }
 
   @override
   void dispose() {
+    widget.watchUpdateListenable?.removeListener(_onWatchUpdateChanged);
     _maxHrController.dispose();
     _restingHrController.dispose();
     _directUrlController.dispose();
     _directApiKeyController.dispose();
     super.dispose();
+  }
+
+  void _onWatchUpdateChanged() {
+    if (mounted) {
+      setState(() {});
+    }
   }
 
   void _onControllerChanged() {
@@ -122,8 +138,17 @@ class _WatchSettingsScreenState extends State<WatchSettingsScreen>
           : ListView(
               padding: readableContentPadding(context),
               children: [
-                _LinkStatusSection(
+                WatchLinkStatusSection(
                   status: _controller.linkStatus,
+                  watchInfo: _controller.watchInfo,
+                  isWatchUpdateAvailable:
+                      widget.isWatchUpdateAvailable?.call() ?? false,
+                  watchTargetVersionTag: widget.watchTargetVersionTag?.call(),
+                  onOpenUpdates: widget.onOpenUpdates,
+                  canSyncWatchData: _controller.canSyncWatchData,
+                  isSyncingWatchData: _controller.isSyncingWatchData,
+                  onSyncWatchData: () =>
+                      unawaited(_controller.syncWatchDataNow()),
                   onRefresh: () => unawaited(_controller.refreshLinkStatus()),
                 ),
                 if (_controller.errorMessage case final error?) ...[
@@ -209,63 +234,6 @@ class _WatchSettingsScreenState extends State<WatchSettingsScreen>
               ],
             ),
     );
-  }
-}
-
-class _LinkStatusSection extends StatelessWidget {
-  const _LinkStatusSection({required this.status, required this.onRefresh});
-
-  final WatchLinkStatus status;
-  final VoidCallback onRefresh;
-
-  @override
-  Widget build(BuildContext context) {
-    return AdaptiveListSection(
-      header: 'Watch Link Status',
-      children: [
-        AdaptiveListTile(
-          leading: AdaptiveIcon(
-            materialIcon: status.isReachable ? Icons.watch : Icons.watch_off,
-            cupertinoIcon: CupertinoIcons.device_phone_portrait,
-          ),
-          title: _labelForStatus(status),
-          subtitle: _descriptionForStatus(status),
-          trailing: const AdaptiveIcon(
-            materialIcon: Icons.refresh,
-            cupertinoIcon: CupertinoIcons.refresh,
-          ),
-          onTap: onRefresh,
-        ),
-      ],
-    );
-  }
-
-  static String _labelForStatus(WatchLinkStatus status) {
-    return switch (status) {
-      WatchLinkStatus.connected => 'Connected',
-      WatchLinkStatus.disconnected => 'Disconnected',
-      WatchLinkStatus.appNotInstalled => 'Watch app not installed',
-      WatchLinkStatus.unpaired => 'No watch paired',
-      WatchLinkStatus.unavailable => 'Watch services unavailable',
-      WatchLinkStatus.unsupported => 'Not supported on this device',
-    };
-  }
-
-  static String _descriptionForStatus(WatchLinkStatus status) {
-    return switch (status) {
-      WatchLinkStatus.connected =>
-        'Ready to sync workouts, settings, and breadcrumb routes.',
-      WatchLinkStatus.disconnected =>
-        'Changes are queued and will sync when the watch reconnects.',
-      WatchLinkStatus.appNotInstalled =>
-        'Install the tadej app on your paired watch to enable sync.',
-      WatchLinkStatus.unpaired =>
-        'Pair a Wear OS watch with this phone to connect.',
-      WatchLinkStatus.unavailable =>
-        'Wearable Data Layer services are unavailable on this phone.',
-      WatchLinkStatus.unsupported =>
-        'Companion watch sync is unavailable on this build or platform.',
-    };
   }
 }
 

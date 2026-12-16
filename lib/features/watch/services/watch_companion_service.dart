@@ -265,6 +265,9 @@ class WatchCompanionService {
         }
       case WatchTransportEventType.handoffAvailable:
         unawaited(syncPendingSessions());
+      case WatchTransportEventType.watchInfoChanged:
+      case WatchTransportEventType.wearApkProgress:
+        break;
     }
   }
 

@@ -80,6 +80,7 @@ class AppScreens {
       urlLauncher: _services.infra.urlLauncher,
       topBanner: UpdateAvailableBanner(
         controller: _services.updates.controller,
+        watchController: _services.updates.watchController,
         onOpenUpdates: () => adaptivePush<void>(context, appUpdates),
       ),
       isGuest: isGuest,
@@ -163,14 +164,16 @@ class AppScreens {
       urlLauncher: _services.infra.urlLauncher,
       onOpenSummary: () => adaptivePush<void>(context, accountScreens.summary),
       onOpenGoals: () => adaptivePush<void>(context, accountScreens.goals),
-      onOpenWellness: () => adaptivePush<void>(context, accountScreens.wellness),
+      onOpenWellness: () =>
+          adaptivePush<void>(context, accountScreens.wellness),
     );
   }
 
-  /// The in-app GitHub Releases updater screen.
+  /// The in-app GitHub Releases updater screen for phone and Wear OS.
   Widget appUpdates(BuildContext context) {
     return AppUpdatesScreen(
       controller: _services.updates.controller,
+      watchController: _services.updates.watchController,
       urlLauncher: _services.infra.urlLauncher,
     );
   }
@@ -184,7 +187,7 @@ class AppScreens {
     VoidCallback? onSignIn,
   }) {
     final infra = _services.infra;
-    final updateController = _services.updates.controller;
+    final updates = _services.updates;
     return SettingsScreen(
       destinations: _settingsDestinations(onLogout),
       localeController: infra.localeController,
@@ -193,8 +196,8 @@ class AppScreens {
       healthSyncEnabled: _services.config.healthSyncEnabled,
       isGuest: isGuest,
       onSignIn: onSignIn,
-      updateBadgeListenable: updateController,
-      hasUpdateBadge: () => updateController.hasUpdateBadge,
+      updateBadgeListenable: updates.badgeListenable,
+      hasUpdateBadge: () => updates.hasAnyUpdateBadge,
       createController: () => SettingsController(
         packageInfoService: infra.packageInfo,
         secureStorage: infra.secureStorage,
@@ -338,7 +341,14 @@ class AppScreens {
       ),
       watch: (context) => WatchSettingsScreen(
         createController: _services.watch.createSettingsController,
-        onOpenWellness: () => adaptivePush<void>(context, accountScreens.wellness),
+        onOpenWellness: () =>
+            adaptivePush<void>(context, accountScreens.wellness),
+        watchUpdateListenable: _services.updates.watchController,
+        isWatchUpdateAvailable: () =>
+            _services.updates.watchController.isWatchOutdated,
+        watchTargetVersionTag: () =>
+            _services.updates.watchController.targetVersionTag,
+        onOpenUpdates: () => adaptivePush<void>(context, appUpdates),
       ),
       integrations: accountScreens.integrations,
       immich: (context) => ImmichSettingsScreen(

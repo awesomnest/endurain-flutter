@@ -35,6 +35,9 @@
     <uses-permission android:name="android.permission.BLUETOOTH_CONNECT" />
     <!-- Re-register 24/7 passive steps & sleep monitoring after watch reboot. -->
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+    <!-- Phone-to-watch OTA self-updates over the Wearable Data Layer. -->
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
+    <uses-permission android:name="android.permission.UPDATE_PACKAGES_WITHOUT_USER_ACTION" />
 
     <application
         android:name=".EndurainWearApplication"
@@ -85,6 +88,14 @@
             </intent-filter>
         </receiver>
 
+        <receiver
+            android:name=".WearUpdateResultReceiver"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+            </intent-filter>
+        </receiver>
+
         <!-- Tile with the last workout and the sync state that opens the app, to
              start a workout from the watch face carousel. -->
         <service
@@ -119,7 +130,7 @@
                 android:value="0" />
         </service>
 
-        <!-- Receives the phone's acknowledgements, routes, and settings. -->
+        <!-- Receives the phone's acknowledgements, routes, settings, and OTA APK stream. -->
         <service
             android:name=".PhoneListenerService"
             android:exported="true">
@@ -144,6 +155,13 @@
                 <data
                     android:host="*"
                     android:path="/endurain/settings"
+                    android:scheme="wear" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="com.google.android.gms.wearable.CHANNEL_EVENT" />
+                <data
+                    android:host="*"
+                    android:path="/endurain/channel/wear_apk"
                     android:scheme="wear" />
             </intent-filter>
         </service>

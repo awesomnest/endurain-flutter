@@ -54,4 +54,8 @@
     <string name="complication_label">Dernier entraînement</string>
     <string name="complication_to_sync">À synchr.</string>
     <string name="heart_rate_description">Fréquence cardiaque : %1$d battements par minute</string>
+    <string name="update_notification_channel">Mises à jour de l\'application</string>
+    <string name="update_ready_title">Mise à jour tadej prête</string>
+    <string name="update_ready_tap">Appuyez pour installer</string>
+    <string name="update_failed_body">Impossible d\'installer la mise à jour</string>
 </resources>

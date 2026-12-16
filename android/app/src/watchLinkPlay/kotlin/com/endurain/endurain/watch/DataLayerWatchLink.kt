@@ -161,6 +161,23 @@ class DataLayerWatchLink(private val context: Context) : WatchLink {
         await(dataClient.deleteDataItems(uri))
     }
 
+    override fun watchInfo(): WatchDeviceInfo? =
+        try {
+            WearApkStreamer.readWatchInfo(dataClient)
+        } catch (error: Exception) {
+            if (unwrap(error) !is ApiException) {
+                Log.w(TAG, "Could not read watch info item", error)
+            }
+            null
+        }
+
+    override fun pushWearApk(
+        apkFile: java.io.File,
+        onProgress: (Double) -> Unit,
+    ) {
+        WearApkStreamer.streamWearApk(context, apkFile, onProgress)
+    }
+
     override fun startObserving(onLinkStatusChanged: (String) -> Unit) {
         stopObserving()
         val listener =

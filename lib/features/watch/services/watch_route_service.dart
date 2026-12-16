@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'dart:math' as math;
 
+import 'package:endurain/features/activity/models/local_activity_record.dart';
 import 'package:endurain/features/activity/services/gpx_route_parser.dart';
 import 'package:endurain/features/watch/services/watch_transport_adapter.dart';
 import 'package:latlong2/latlong.dart';
@@ -20,6 +21,17 @@ class WatchRouteService {
 
   final WatchTransportAdapter _transport;
   final GpxRouteParser _parser;
+
+  /// Formats a concise display title for [record] on the watch route picker.
+  static String formatActivityRouteName(LocalActivityRecord record) {
+    final date = record.startedAt.toLocal();
+    final month = date.month.toString().padLeft(2, '0');
+    final day = date.day.toString().padLeft(2, '0');
+    final km = (record.distanceMeters / 1000).toStringAsFixed(1);
+    final sport = record.activityType.apiValue;
+    final label = '${sport[0].toUpperCase()}${sport.substring(1)}';
+    return '$label ${date.year}-$month-$day ($km km)';
+  }
 
   /// Parses [gpx], simplifies its coordinates, and pushes the resulting
   /// breadcrumb route to the watch.

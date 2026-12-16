@@ -42,16 +42,21 @@ class WatchTransportChannel(
     private val handoffListener: () -> Unit = {
         mainHandler.post { send(mapOf("type" to "handoffAvailable")) }
     }
+    private val watchInfoListener: () -> Unit = {
+        mainHandler.post { send(mapOf("type" to "watchInfoChanged")) }
+    }
 
     fun register(messenger: BinaryMessenger) {
         methodChannel = MethodChannel(messenger, METHOD_CHANNEL).also { it.setMethodCallHandler(this) }
         eventChannel = EventChannel(messenger, EVENT_CHANNEL).also { it.setStreamHandler(this) }
         WatchHandoffEvents.listener = handoffListener
+        WatchInfoEvents.listener = watchInfoListener
     }
 
     fun unregister() {
         // Only this channel's own listener: a newer engine may have replaced it.
         WatchHandoffEvents.clearListener(handoffListener)
+        WatchInfoEvents.clearListener(watchInfoListener)
         link.stopObserving()
         methodChannel?.setMethodCallHandler(null)
         eventChannel?.setStreamHandler(null)
@@ -73,6 +78,8 @@ class WatchTransportChannel(
         }
         when (call.method) {
             "linkStatus" -> runInBackground(result) { link.linkStatus() }
+            "watchInfo" -> runInBackground(result) { link.watchInfo()?.toChannelMap() }
+            "pushWearApk" -> handlePushWearApk(call, result)
             "drainHandoffs" -> handleDrainHandoffs(result)
             "acknowledgeHandoff" -> handleAcknowledgeHandoff(call, result)
             "drainFitHandoffs" -> handleDrainFitHandoffs(result)
@@ -271,6 +278,28 @@ class WatchTransportChannel(
         }
     }
 
+    private fun handlePushWearApk(call: MethodCall, result: MethodChannel.Result) {
+        val filePath = call.argument<String>("filePath")?.trim()
+        if (filePath.isNullOrEmpty()) {
+            result.error(ERROR_INVALID_ARGUMENTS, "Missing filePath", null)
+            return
+        }
+        executor.execute {
+            try {
+                link.pushWearApk(File(filePath)) { progress ->
+                    mainHandler.post {
+                        send(mapOf("type" to "wearApkProgress", "progress" to progress))
+                    }
+                }
+                mainHandler.post { result.success(null) }
+            } catch (error: Exception) {
+                Log.w(TAG, "Wear APK transfer failed", error)
+                val msg = error.message?.takeIf { it.isNotBlank() } ?: error.javaClass.simpleName
+                mainHandler.post { result.error(ERROR_TRANSFER_FAILED, msg, null) }
+            }
+        }
+    }
+
     override fun onListen(arguments: Any?, events: EventChannel.EventSink) {
         eventSink = events
         link.startObserving { status ->
@@ -317,9 +346,12 @@ class WatchTransportChannel(
         const val ERROR_INVALID_ARGUMENTS = "invalid_arguments"
         const val ERROR_UNSUPPORTED_VERSION = "unsupported_version"
         const val ERROR_STORE_READ_FAILED = "store_read_failed"
+        const val ERROR_TRANSFER_FAILED = "transfer_failed"
         private val KNOWN_METHODS =
             setOf(
                 "linkStatus",
+                "watchInfo",
+                "pushWearApk",
                 "drainHandoffs",
                 "acknowledgeHandoff",
                 "drainFitHandoffs",

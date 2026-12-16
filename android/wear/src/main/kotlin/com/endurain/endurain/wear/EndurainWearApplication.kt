@@ -46,12 +46,17 @@ class EndurainWearApplication : Application() {
     lateinit var passiveHealthManager: PassiveHealthManager
         private set
 
+    /** Reports watch version/install readiness and stages incoming OTA APK updates. */
+    lateinit var selfUpdater: WearSelfUpdater
+        private set
+
     /** Currently selected breadcrumb route id for the next outdoor workout. */
     val selectedRouteId = MutableStateFlow<String?>(null)
 
     override fun onCreate() {
         super.onCreate()
         ExerciseService.createNotificationChannel(this)
+        selfUpdater = WearSelfUpdater.create(this)
         phoneSettings = WatchSettingsPreferences(this)
         historyStore = WorkoutHistoryStore(File(noBackupFilesDir, "fit_history"))
         directUploader = DirectWifiUploader(this, phoneSettings)
@@ -92,6 +97,7 @@ class EndurainWearApplication : Application() {
                 routeProvider = { selectedRouteId.value?.let(routeStore::get) },
             )
         phoneLink.republishPending()
+        selfUpdater.publishCurrentInfoAsync()
         passiveHealthManager.refreshPermissionsAndRegister()
         passiveHealthManager.syncPending(flushSensors = false)
         recorder.restoreUnfinishedRecording()
